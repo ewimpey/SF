@@ -1,0 +1,2 @@
+[console_scripts]
+pyningforce = pyningforce.main:main

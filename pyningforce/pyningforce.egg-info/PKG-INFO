@@ -1,0 +1,17 @@
+Metadata-Version: 2.4
+Name: pyningforce
+Version: 0.1.0
+Summary: A tiny Shining-Force-like tactics sandbox in Python
+Requires-Python: >=3.10
+Description-Content-Type: text/markdown
+Requires-Dist: pygame>=2.5
+
+# PyningForce
+
+Run locally:
+
+```bash
+pip install -e .
+pyningforce
+# or
+python -m pyningforce

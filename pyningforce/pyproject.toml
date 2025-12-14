@@ -1,0 +1,21 @@
+[project]
+name = "pyningforce"
+version = "0.1.0"
+description = "A tiny Shining-Force-like tactics sandbox in Python"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["pygame>=2.5"]
+
+[project.scripts]
+pyningforce = "pyningforce.main:main"
+
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.package-data]
+"pyningforce.content.maps" = ["*.json"]
+"pyningforce.content" = ["*.json"]
+"pyningforce.assets.tiles" = ["*.png"]
+"pyningforce.assets.characters" = ["*.png"]
+
