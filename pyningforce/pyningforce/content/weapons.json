@@ -1,0 +1,38 @@
+{
+  "wooden_sword": {
+    "name": "Wooden Sword",
+    "dists": [1],
+    "bonuses": { "attack": 3, "defense": 0, "agility": 0, "move": 0 }
+  },
+  "short_staff": {
+    "name": "Short Staff",
+    "dists": [1],
+    "bonuses": { "attack": 1, "defense": 0, "agility": 0, "move": 0 }
+  },
+  "wooden_lance": {
+    "name": "Wooden Lance",
+    "dists": [1],
+    "bonuses": { "attack": 2, "defense": 0, "agility": 0, "move": 0 }
+  },
+  "short_axe": {
+    "name": "Short Axe",
+    "dists": [1],
+    "bonuses": { "attack": 3, "defense": 0, "agility": 0, "move": 0 }
+  },
+  "wooden_spear": {
+    "name": "Wooden Spear",
+    "dists": [1, 2],
+    "bonuses": { "attack": 1, "defense": 0, "agility": 0, "move": 0 }
+  },
+  "wooden_bow": {
+    "name": "Wooden Bow",
+    "dists": [2],
+    "fx": "arrow",
+    "bonuses": { "attack": 2, "defense": 0, "agility": 0, "move": 0 }
+  },
+  "long_range": {
+    "name": "Long Range",
+    "dists": [2, 3],
+    "bonuses": { "attack": 2, "defense": 0, "agility": 0, "move": 0 }
+  }
+}

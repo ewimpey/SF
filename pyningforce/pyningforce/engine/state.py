@@ -8,6 +8,8 @@ from importlib.resources import files
 from .models import Unit
 from .grid import Grid
 from ..dataio.loader import load_map_json
+from .weapons import get_weapon_profile, get_bonus
+
 
 ENGINE_DEFAULTS = {
     "agility": 5, "move": 4, "attack": 7, "defense": 2,
@@ -42,11 +44,30 @@ class GameState:
     cursor: Tuple[int,int] = (0,0)
 
     battle_log: List[str] = field(default_factory=list)
+    
+    # explore and inspect
+    explore_prev_phase: Optional[str] = None
+    explore_prev_cursor: Optional[Tuple[int,int]] = None
+    explore_prev_preview: Optional[Tuple[int,int]] = None
+
+    inspected_unit_id: Optional[int] = None
 
     # menu & target
     menu_index: int = 0
+    item_key: Optional[str] = None
+
+    spell_key: Optional[str] = None
+    spell_index: int = 0
+
+
     target_positions: List[Tuple[int,int]] = field(default_factory=list)
     target_index: int = 0
+
+    
+
+    # attack preview
+    attack_area: List[Tuple[int,int]] = field(default_factory=list)
+
 
     # preview
     preview_pos: Optional[Tuple[int,int]] = None
@@ -108,6 +129,13 @@ class GameState:
             u = self.unit_by_id(uid)
             if u:
                 self.current_unit_id = uid
+                self.move_targets = []
+                self.attack_targets = []
+                self.attack_area = []  
+                self.spell_key = None
+                self.spell_index = 0
+                self.target_positions = []
+                self.target_index = 0
                 self.phase = "move_select"
                 self.cursor = (u.x, u.y)
                 self.start_pos = (u.x, u.y)
@@ -137,6 +165,10 @@ def _unit_from_roster(uid: int, team: str, spawn_xy: Dict[str,int], entry: Dict[
     name = entry.get("name", entry.get("class", "Unit"))
     class_name = entry.get("class", "Class")
     sprite = entry.get("sprite")
+    weapon = entry.get("weapon")
+    inv = entry.get("inventory", [])
+    spells = entry.get("spells", []) or []
+    fx = entry.get("fx")
     stats = entry.get("stats", {})
     growth = entry.get("growth", {})
     move_modes = set(entry.get("move_modes", [])) if entry.get("move_modes") else {"ground"}
@@ -147,6 +179,9 @@ def _unit_from_roster(uid: int, team: str, spawn_xy: Dict[str,int], entry: Dict[
     u = Unit(
         id=uid, team=team,
         name=name, class_name=class_name, sprite=sprite,
+        weapon=weapon,
+        inventory=list(inv),
+        spells=list(spells),
         x=spawn_xy["x"], y=spawn_xy["y"],
         agility=merged["agility"],
         move=merged["move"],
@@ -155,10 +190,24 @@ def _unit_from_roster(uid: int, team: str, spawn_xy: Dict[str,int], entry: Dict[
         max_hp=merged["max_hp"],
         max_mp=merged["max_mp"],
         move_modes=move_modes,
+        fx=fx,
         level=merged["level"], exp=merged["exp"],
         growth=growth
     )
     u.hp, u.mp = u.max_hp, u.max_mp
+
+    # Save base stats before equipment modifies them
+    u.base_attack = u.attack
+    u.base_defense = u.defense
+    u.base_agility = u.agility
+    u.base_move = u.move
+
+    # Apply weapon bonuses (v1: add on top of base)
+    prof = get_weapon_profile(u.weapon)
+    u.attack = u.base_attack + get_bonus(prof, "attack")
+    u.defense = u.base_defense + get_bonus(prof, "defense")
+    u.agility = u.base_agility + get_bonus(prof, "agility")
+    u.move = u.base_move + get_bonus(prof, "move")
     return u
 
 def start_battle(map_name: str = "map01.json") -> GameState:

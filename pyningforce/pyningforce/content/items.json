@@ -1,0 +1,17 @@
+{
+  "medical_herb": {
+    "name": "Medical Herb",
+    "type": "consumable",
+    "range": 1,
+    "target": "ally", 
+    "effect": { "kind": "heal", "amount": 10 }
+  },
+  "healing_seed": {
+    "name": "Healing Seed",
+    "type": "consumable",
+    "range": 1,
+    "target": "ally",
+    "effect": { "kind": "heal", "amount": 20 }
+  }
+
+}

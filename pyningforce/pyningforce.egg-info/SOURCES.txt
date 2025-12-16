@@ -9,6 +9,11 @@ pyningforce.egg-info/dependency_links.txt
 pyningforce.egg-info/entry_points.txt
 pyningforce.egg-info/requires.txt
 pyningforce.egg-info/top_level.txt
+pyningforce/assets/characters/bananas_map.png
+pyningforce/assets/characters/bongo_map.png
+pyningforce/assets/characters/deepu_map.png
+pyningforce/assets/characters/karl_map.png
+pyningforce/assets/characters/sam_map.png
 pyningforce/assets/tiles/deep.png
 pyningforce/assets/tiles/forest.png
 pyningforce/assets/tiles/mountain.png
@@ -16,6 +21,7 @@ pyningforce/assets/tiles/plain.png
 pyningforce/assets/tiles/shallow.png
 pyningforce/assets/tiles/wall.png
 pyningforce/content/__init__.py
+pyningforce/content/roster.json
 pyningforce/content/maps/__init__.py
 pyningforce/content/maps/map01.json
 pyningforce/dataio/loader.py

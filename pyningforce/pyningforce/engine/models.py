@@ -23,8 +23,16 @@ class Unit:
     exp: int = 0
     growth: Dict[str, float] = field(default_factory=dict)
 
-    # NEW: sprite key (e.g., "hans" -> "hans_map.png", "hans_battle.png")
+    inventory: list[str] = field(default_factory=list)
+
+    spells: list[str] = field(default_factory=list)
+
+
     sprite: str | None = None
+
+    weapon: str | None = None
+
+    fx: str | None = None 
 
     alive: bool = True
     def pos(self) -> Tuple[int,int]: return (self.x, self.y)
