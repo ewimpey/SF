@@ -18,6 +18,10 @@ TERRAIN: Dict[str, dict] = {
     "S": {"name": "Shallow", "allowed_modes": {"ground", "water", "air"},"cost": {"ground": 2, "water":1, "air":1}, "color": (60,100,140)},
     # Deep water: only water & air
     "D": {"name": "Deep",    "allowed_modes": {"water", "air"},         "cost": {"water": 1, "air": 1}, "color": (40,80,120)},
+    # Ice: only water & air
+    "I": {"name": "Ice",     "allowed_modes": {"ground", "air"},         "cost": {"ground": 2,"water": 1, "air": 1}, "color": (100,180,220)},
+    # Mountain: only air
+    "M": {"name": "Mountain", "allowed_modes": {"air"},                  "cost": {"air": 1},              "color": (120,120,120)},
     # None/void: nobody can land
     "X": {"name": "Void",    "allowed_modes": set(),                    "cost": {},                      "color": (20,20,20)},
 }
@@ -33,7 +37,13 @@ class Grid:
 
     def terrain_info(self, x: int, y: int) -> dict:
         code = self.tiles[y][x]
-        return TERRAIN.get(code, TERRAIN["P"])
+
+        # Allow tile variants like "P2", "F3", "S_mossy" etc.
+        # Base terrain is always the first character.
+        base = str(code)[0] if code else "P"
+
+        return TERRAIN.get(base, TERRAIN["P"])
+
 
     # ✅ Future-proof passability: any shared mode between unit and tile means it's enterable
     def can_enter(self, unit_modes: Set[str], x: int, y: int) -> bool:

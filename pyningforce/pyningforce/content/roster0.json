@@ -1,0 +1,161 @@
+[
+  {
+    "team": "blue",
+    "name": "Bananas",
+    "class": "Swd",
+    "sprite": "bananas",
+    "weapon": "wooden_sword",
+    "stats": {
+      "agility": 8,
+      "move": 5,
+      "attack": 8,
+      "defense": 2,
+      "max_hp": 18,
+      "max_mp": 0
+    },
+    "inventory": ["medical_herb","medical_herb", "healing_seed"],
+    "move_modes": ["ground"],
+    "growth": { "hp": 0.55, "attack": 0.45, "defense": 0.35 }, 
+    "start_level": 1
+  },
+  {
+  "team": "blue",
+  "name": "Red Robin",
+  "class": "Birdman",
+  "weapon": "blazing_rod",
+  "sprite": "red_robin",
+  "stats": {
+    "agility": 7,
+    "move": 7,
+    "attack": 14,
+    "defense": 10,
+    "max_hp": 18,
+    "max_mp": 10
+  },
+  "fx": "flame-slash",
+  "spells": ["blaze2"],
+  "inventory": ["medical_herb"],
+  "move_modes": ["air"],
+  "growth": { "hp": 0.55, "attack": 0.45, "defense": 0.35 }, 
+  "start_level": 1
+},
+  {
+    "team": "blue",
+    "name": "bongo",
+    "class": "Knight",
+    "weapon": "wooden_lance",
+    "sprite": "bongo",
+    "stats": {
+      "agility": 8,
+      "move": 7,
+      "attack": 6,
+      "defense": 4,
+      "max_hp": 18,
+      "max_mp": 10
+    },
+    "spells": ["heal", "blaze"],
+    "inventory": ["medical_herb"],
+    "move_modes": ["ground"],
+    "growth": { "hp": 0.55, "attack": 0.45, "defense": 0.35 }, 
+    "start_level": 1
+  },
+  {
+    "team": "blue",
+    "name": "Deepu",
+    "class": "Warrior",
+    "weapon": "short_axe",
+    "sprite": "deepu",
+    "stats": {
+      "agility": 6,
+      "move": 4,
+      "attack": 10,
+      "defense": 8,
+      "max_hp": 16,
+      "max_mp": 8
+    }, 
+    "start_level": 1
+  },
+  {
+    "team": "blue",
+    "name": "Sam",
+    "class": "Archer",
+    "weapon": "wooden_bow",
+    "sprite": "sam",
+    "stats": {
+      "agility": 6,
+      "move": 4,
+      "attack": 8,
+      "defense": 6,
+      "max_hp": 16,
+      "max_mp": 8
+    }, 
+    "start_level": 1
+  },
+  {
+    "team": "red",
+    "name": "Goblin",
+    "class": "Warrior",
+    "weapon": "wooden_sword",
+    "sprite": "goblin",
+    "stats": {
+      "agility": 5,
+      "move": 4,
+      "attack": 9,
+      "defense": 5,
+      "max_hp": 12,
+      "max_mp": 0
+    }
+  },
+  {
+    "team": "red",
+    "name": "Monster",
+    "class": "Knight",
+    "sprite": "monster",
+    "stats": {
+      "agility": 6,
+      "move": 5,
+      "attack": 7,
+      "defense": 5,
+      "max_hp": 14,
+      "max_mp": 0
+    },
+    "move_modes": ["ground"],
+    "fx": "green_ooze"
+  },
+  {
+  "team": "red",
+  "name": "Radioactive Slime",
+  "class": "Slime",
+  "sprite": "radioactive_slime",
+  "stats": {
+    "agility": 6,
+    "move": 4,
+    "attack": 28,
+    "defense": 22,
+    "max_hp": 30,
+    "max_mp": 0
+  },
+  "inventory": [],
+  "move_modes": ["ground"],
+  "fx": "green_ooze"
+},
+{
+  "team": "red",
+  "name": "Zomby",
+  "class": "Zombie",
+  "sprite": "zomby",
+  "weapon": "short_axe",
+  "stats": {
+    "agility": 6,
+    "move": 5,
+    "attack": 18,
+    "defense": 14,
+    "max_hp": 40,
+    "max_mp": 0
+  },
+  "move_modes": ["ground"],
+  "fx": "green_ooze"
+}
+
+
+]

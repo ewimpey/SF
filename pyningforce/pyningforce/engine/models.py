@@ -1,10 +1,12 @@
 # engine/models.py
 from dataclasses import dataclass, field
-from typing import Tuple, Set, Dict
+from typing import Tuple, Set, Dict, Any
+import hashlib
+import random
 
 @dataclass
 class Unit:
-    id: int
+    id: str
     team: str
     name: str = "Unit"
     class_name: str = "Class"
@@ -24,15 +26,108 @@ class Unit:
     growth: Dict[str, float] = field(default_factory=dict)
 
     inventory: list[str] = field(default_factory=list)
-
     spells: list[str] = field(default_factory=list)
 
-
     sprite: str | None = None
-
     weapon: str | None = None
-
-    fx: str | None = None 
+    fx: str | None = None
 
     alive: bool = True
-    def pos(self) -> Tuple[int,int]: return (self.x, self.y)
+
+    def pos(self) -> Tuple[int,int]:
+        return (self.x, self.y)
+
+    # ---- EXP / LEVELING (v1) ----
+
+    def exp_to_next(self) -> int:
+        # SF-style: 100 EXP per level. Keep simple for Chapter 0.
+        return 100
+
+    def _rng_for_level(self, new_level: int) -> random.Random:
+        """
+        Deterministic RNG per unit + per resulting level.
+        This makes growth stable across restarts (great for debugging + kids).
+        """
+        s = f"{self.name}|{self.id}|lvl{new_level}"
+        seed = int.from_bytes(hashlib.md5(s.encode("utf-8")).digest()[:8], "big")
+        return random.Random(seed)
+
+    def _apply_growth_for_level(self, new_level: int) -> dict[str, int]:
+        """
+        Roll stat increases based on self.growth probabilities.
+        growth keys supported now: hp, mp, attack, defense, agility, move
+        """
+        rng = self._rng_for_level(new_level)
+        gains: dict[str, int] = {}
+
+        def roll(key: str) -> bool:
+            p = float(self.growth.get(key, 0.0) or 0.0)
+            return rng.random() < p
+
+        if roll("hp"):
+            self.max_hp += 1
+            self.hp += 1  # feels good + avoids “leveled but still hurt”
+            gains["max_hp"] = gains.get("max_hp", 0) + 1
+
+        if roll("mp"):
+            self.max_mp += 1
+            self.mp += 1
+            gains["max_mp"] = gains.get("max_mp", 0) + 1
+
+        if roll("attack"):
+            self.attack += 1
+            gains["attack"] = gains.get("attack", 0) + 1
+
+        if roll("defense"):
+            self.defense += 1
+            gains["defense"] = gains.get("defense", 0) + 1
+
+        if roll("agility"):
+            self.agility += 1
+            gains["agility"] = gains.get("agility", 0) + 1
+
+        if roll("move"):
+            self.move += 1
+            gains["move"] = gains.get("move", 0) + 1
+
+        return gains
+
+    def level_up(self) -> dict[str, int]:
+        self.level += 1
+        return self._apply_growth_for_level(self.level)
+
+    def gain_exp(self, amount: int) -> list[dict]:
+        """
+        Adds EXP; returns a list of “events” for messaging/UI later.
+        Example events:
+          {"type":"exp","amount":10,"exp":34}
+          {"type":"level","level":2,"gains":{"attack":1}}
+        """
+        events: list[dict] = []
+        if amount <= 0:
+            return events
+
+        self.exp += int(amount)
+        events.append({"type": "exp", "amount": int(amount), "exp": self.exp})
+
+        while self.exp >= self.exp_to_next():
+            self.exp -= self.exp_to_next()
+            gains = self.level_up()
+            events.append({"type": "level", "level": self.level, "gains": gains, "exp": self.exp})
+
+        return events
+
+    def apply_start_level(self, start_level: int):
+        """
+        Used when creating a Unit from roster data.
+        Applies deterministic level-ups so a L4 recruit is “naturally grown” from the base.
+        """
+        start_level = max(1, int(start_level or 1))
+        self.level = 1
+        self.exp = 0
+        # bring HP/MP up to max (safe)
+        self.hp = self.max_hp
+        self.mp = self.max_mp
+
+        for _ in range(1, start_level):
+            self.level_up()

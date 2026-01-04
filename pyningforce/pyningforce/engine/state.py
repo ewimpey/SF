@@ -9,6 +9,7 @@ from .models import Unit
 from .grid import Grid
 from ..dataio.loader import load_map_json
 from .weapons import get_weapon_profile, get_bonus
+from .leveling import apply_start_level
 
 
 ENGINE_DEFAULTS = {
@@ -33,8 +34,8 @@ class GameState:
 
     # Turn system
     turn_queue: deque = field(default_factory=deque)
-    current_unit_id: Optional[int] = None
-    last_round_last_unit_id: Optional[int] = None
+    current_unit_id: Optional[str] = None
+    last_round_last_unit_id: Optional[str] = None
 
     # UI-ish state
     phase: str = "move_select"
@@ -50,7 +51,7 @@ class GameState:
     explore_prev_cursor: Optional[Tuple[int,int]] = None
     explore_prev_preview: Optional[Tuple[int,int]] = None
 
-    inspected_unit_id: Optional[int] = None
+    inspected_unit_id: Optional[str] = None
 
     # menu & target
     menu_index: int = 0
@@ -80,7 +81,7 @@ class GameState:
         self.message = text
 
     # ---- helpers ----
-    def unit_by_id(self, uid: int) -> Optional[Unit]:
+    def unit_by_id(self, uid: str) -> Optional[Unit]:
         for u in self.units:
             if u.id == uid and u.alive:
                 return u
@@ -147,10 +148,10 @@ class GameState:
     def check_win(self):
         if not self.team_units("blue"):
             self.winner = "red"
-            self.message = "Red wins! (R to restart)"
+            self.message = "PyNing Force has been defeated.....(R to restart)"
         elif not self.team_units("red"):
             self.winner = "blue"
-            self.message = "Blue wins! (R to restart)"
+            self.message = "PyNing Force wins! (N for next battle)"
 
 def load_roster() -> List[Dict[str, Any]]:
     p = files("pyningforce.content").joinpath("roster.json")
@@ -160,65 +161,119 @@ def load_roster() -> List[Dict[str, Any]]:
         raise ValueError("roster.json must be a JSON array")
     return data
 
-def _unit_from_roster(uid: int, team: str, spawn_xy: Dict[str,int], entry: Dict[str,Any]) -> Unit:
-    # Extract fields with fallbacks
-    name = entry.get("name", entry.get("class", "Unit"))
-    class_name = entry.get("class", "Class")
+def _unit_from_roster(uid: str, team: str, spawn_xy: Dict[str, int], entry: Dict[str, Any]) -> Unit:
+    # --- Roster fields (with safe defaults) ---
+    name = str(entry.get("name") or entry.get("class") or "Unit")
+    class_name = str(entry.get("class") or "Class")
     sprite = entry.get("sprite")
     weapon = entry.get("weapon")
-    inv = entry.get("inventory", [])
-    spells = entry.get("spells", []) or []
     fx = entry.get("fx")
-    stats = entry.get("stats", {})
-    growth = entry.get("growth", {})
-    move_modes = set(entry.get("move_modes", [])) if entry.get("move_modes") else {"ground"}
 
-    # Compose stat block (roster.stats overrides engine defaults)
+    inv = list(entry.get("inventory") or [])
+    spells = list(entry.get("spells") or [])
+
+    stats = dict(entry.get("stats") or {})
+    growth = dict(entry.get("growth") or {})
+
+    move_modes_raw = entry.get("move_modes") or ["ground"]
+    move_modes = set(move_modes_raw) if isinstance(move_modes_raw, (list, set, tuple)) else {"ground"}
+
+    start_level = int(entry.get("start_level", 1) or 1)
+    start_level = max(1, start_level)
+
+    # --- Stats: roster.stats overrides engine defaults ---
     merged = {**ENGINE_DEFAULTS, **stats}
 
+    # Spawn coords
+    x = int(spawn_xy["x"])
+    y = int(spawn_xy["y"])
+
+    # --- Create the unit at "join template" baseline (Level 1) ---
     u = Unit(
-        id=uid, team=team,
-        name=name, class_name=class_name, sprite=sprite,
+        id=uid,
+        team=team,
+        name=name,
+        class_name=class_name,
+        sprite=sprite,
         weapon=weapon,
-        inventory=list(inv),
-        spells=list(spells),
-        x=spawn_xy["x"], y=spawn_xy["y"],
-        agility=merged["agility"],
-        move=merged["move"],
-        attack=merged["attack"],
-        defense=merged["defense"],
-        max_hp=merged["max_hp"],
-        max_mp=merged["max_mp"],
+        inventory=inv,
+        spells=spells,
+        x=x,
+        y=y,
+        agility=int(merged["agility"]),
+        move=int(merged["move"]),
+        attack=int(merged["attack"]),
+        defense=int(merged["defense"]),
+        max_hp=int(merged["max_hp"]),
+        max_mp=int(merged["max_mp"]),
         move_modes=move_modes,
         fx=fx,
-        level=merged["level"], exp=merged["exp"],
-        growth=growth
+        level=1,          # important: we "build up" to start_level
+        exp=0,            # join with 0 exp at that level (v1)
+        growth=growth,
     )
+
+    # Fill pools
     u.hp, u.mp = u.max_hp, u.max_mp
 
-    # Save base stats before equipment modifies them
+    # --- Apply start_level growth BEFORE equipment bonuses ---
+    # This keeps "base stats" = stats after leveling, and weapon bonuses on top.
+    if start_level > 1:
+        # If you implemented apply_start_level() elsewhere, call it here.
+        # Example:
+        #   apply_start_level(u, start_level, seed=uid)
+        #
+        # Minimal fallback (if apply_start_level not added yet):
+        u.level = start_level
+
+    # --- Save base stats (post-leveling, pre-weapon) ---
     u.base_attack = u.attack
     u.base_defense = u.defense
     u.base_agility = u.agility
     u.base_move = u.move
 
-    # Apply weapon bonuses (v1: add on top of base)
+    # --- Apply weapon bonuses (v1: add on top of base) ---
     prof = get_weapon_profile(u.weapon)
     u.attack = u.base_attack + get_bonus(prof, "attack")
     u.defense = u.base_defense + get_bonus(prof, "defense")
     u.agility = u.base_agility + get_bonus(prof, "agility")
     u.move = u.base_move + get_bonus(prof, "move")
+
     return u
 
-def start_battle(map_name: str = "map01.json") -> GameState:
+def _take_roster_entry(roster_list: List[Dict[str, Any]], unit_name: str) -> Optional[Dict[str, Any]]:
+    """
+    Finds and removes the first roster entry whose name matches unit_name (case-insensitive).
+    Returns the entry or None.
+    """
+    target = unit_name.strip().lower()
+    for i, entry in enumerate(roster_list):
+        name = str(entry.get("name", "")).strip().lower()
+        if name == target:
+            return roster_list.pop(i)
+    return None
+
+def _find_roster_template(roster: List[Dict[str, Any]], unit_name: str) -> Optional[Dict[str, Any]]:
+    target = unit_name.strip().lower()
+    for entry in roster:
+        name = str(entry.get("name", "")).strip().lower()
+        if name == target:
+            return entry
+    return None
+
+def start_battle(map_name: str = "map01.json", blue_override_units: Optional[List[Unit]] = None) -> GameState:
     data = load_map_json(map_name)
     grid = Grid(w=data["w"], h=data["h"], tiles=data["tiles"])
     roster = load_roster()
+    roster_all = list(roster)  # keep templates available even if we pop from pools
 
-    blue_spawns = data["spawns"]["blue"]
-    red_spawns  = data["spawns"]["red"]
-    blue_chars  = [r for r in roster if r.get("team") == "blue"]
-    red_chars   = [r for r in roster if r.get("team") == "red"]
+
+    blue_spawns = list(data["spawns"]["blue"])
+    red_spawns  = list(data["spawns"]["red"])
+
+    # Working pools of roster entries per team
+    blue_chars = [r for r in roster if r.get("team") == "blue"]
+    red_chars  = [r for r in roster if r.get("team") == "red"]
 
     # Fallback: if roster is missing a side, manufacture a basic row
     if not blue_chars: blue_chars = [{"team":"blue","class":"Warrior","name":"Warrior"}]
@@ -226,18 +281,114 @@ def start_battle(map_name: str = "map01.json") -> GameState:
 
     units: List[Unit] = []
     uid = 1
+    def next_uid() -> str:
+       nonlocal uid
+       out = f"u{uid:04d}"
+       uid += 1
+       return out
 
-    # Pair spawns with roster entries (cycle if fewer characters than spawns)
-    for i, xy in enumerate(blue_spawns):
-        entry = blue_chars[i % len(blue_chars)]
-        units.append(_unit_from_roster(uid, "blue", xy, entry)); uid += 1
+    used_positions: set[tuple[int, int]] = set()
 
-    for i, xy in enumerate(red_spawns):
-        entry = red_chars[i % len(red_chars)]
-        units.append(_unit_from_roster(uid, "red", xy, entry)); uid += 1
+    # ---- explicit placements ----
+    blue_formation_slots: list[dict[str, int]] = []
+    # ---- explicit placements ----
+    placements = data.get("placements") or []
+    for p in placements:
+        unit_name = str(p.get("unit", "")).strip()
+        team = str(p.get("team", "")).strip() or "blue"
+        x = int(p.get("x"))
+        y = int(p.get("y"))
+
+        if not grid.in_bounds(x, y):
+            raise ValueError(f"Placement out of bounds {x},{y}: {p}")
+        if (x, y) in used_positions:
+            raise ValueError(f"Duplicate placement position {x},{y}: {p}")
+
+        # ✅ NEW: If we have a persisted blue force, treat blue placements as formation slots ONLY.
+        if blue_override_units and team == "blue":
+            blue_formation_slots.append({"x": x, "y": y})
+            used_positions.add((x, y))
+            blue_spawns = [s for s in blue_spawns if (int(s["x"]), int(s["y"])) != (x, y)]
+            continue
+
+        # --- existing behavior for red (and blue when no override) ---
+        if not unit_name:
+            raise ValueError(f"Invalid placement (missing unit): {p}")
+
+        if team == "blue":
+            entry = _take_roster_entry(blue_chars, unit_name) or _take_roster_entry(red_chars, unit_name)
+        else:
+            entry = _take_roster_entry(red_chars, unit_name) or _take_roster_entry(blue_chars, unit_name)
+
+        if entry is None:
+            template = _find_roster_template(roster_all, unit_name)
+            if template is None:
+                available = sorted({str(r.get("name", "")).strip() for r in roster_all if r.get("name")})
+                raise ValueError(
+                    f"Unknown unit in placements: {unit_name}. "
+                    f"Available names include: {available[:20]}"
+                )
+            entry = dict(template)
+
+        units.append(_unit_from_roster(next_uid(), team, {"x": x, "y": y}, entry))
+        used_positions.add((x, y))
+
+        if team == "blue":
+            blue_spawns = [s for s in blue_spawns if (int(s["x"]), int(s["y"])) != (x, y)]
+        elif team == "red":
+            red_spawns = [s for s in red_spawns if (int(s["x"]), int(s["y"])) != (x, y)]
+
+
+ # Blue side: use override roster first (if provided), else templates
+    if blue_override_units:
+        placed_override = 0
+
+        # Preferred spawn slots: formation placements first, then normal blue spawns
+        preferred_slots = blue_formation_slots + blue_spawns
+
+        for i, xy in enumerate(preferred_slots):
+            if i >= len(blue_override_units):
+                break
+
+            u = blue_override_units[i]
+            u.id = next_uid()
+            u.team = "blue"
+            u.x, u.y = int(xy["x"]), int(xy["y"])
+            u.alive = True
+
+            used_positions.add((u.x, u.y))
+            units.append(u)
+            placed_override += 1
+
+        # Remove any remaining blue_spawns that were consumed by placing into spawns list
+        # (Formation slots were already removed earlier)
+        # placed_into_spawns = max(0, placed_override - len(blue_formation_slots))
+        placed_into_spawns = max(0, placed_override - len(blue_formation_slots))
+        blue_spawns = blue_spawns[placed_into_spawns:]
+
+
+    # Any remaining blue spawns get filled from template roster
+    for xy in blue_spawns:
+        x, y = int(xy["x"]), int(xy["y"])
+        if (x, y) in used_positions:
+            continue
+        entry = blue_chars.pop(0) if blue_chars else roster_all[0]
+        u = _unit_from_roster(next_uid(), "blue", {"x": x, "y": y}, entry)
+        used_positions.add((x, y))
+        units.append(u)
+
+    # Red spawns (unchanged template fill)
+    for xy in red_spawns:
+        x, y = int(xy["x"]), int(xy["y"])
+        if (x, y) in used_positions:
+            continue
+        entry = red_chars.pop(0) if red_chars else roster_all[0]
+        u = _unit_from_roster(next_uid(), "red", {"x": x, "y": y}, entry)
+        used_positions.add((x, y))
+        units.append(u)
+
 
     gs = GameState(grid=grid, units=units)
     gs.init_round_queue()
     gs.advance_turn()
     return gs
-    

@@ -9,7 +9,9 @@ TILE_FILENAMES = {
     "S": "shallow.png",
     "D": "deep.png",
     "W": "wall.png",
-    "X": "void.png",   # optional
+    "X": "void.png", 
+    "I": "ice.png",
+    "M": "mountain.png"  # optional
 }
 
 def _load_png(path):

@@ -14,5 +14,13 @@
     "mp_cost": 2,
     "fx": "blaze1",
     "effect": { "kind": "damage", "amounts": [6, 7, 8] }
+  },
+  "blaze2": {
+    "name": "Blaze 2",
+    "target": "enemy",
+    "range": 2,
+    "mp_cost": 6,
+    "fx": "blaze1",
+    "effect": { "kind": "damage", "amounts": [13, 14, 15] }
   }
 }

@@ -12,14 +12,35 @@ from .magic import get_spell_profile, get_spell_name
 def manhattan(a: Tuple[int,int], b: Tuple[int,int]) -> int:
     return abs(a[0]-b[0]) + abs(a[1]-b[1])
 
-def compute_move_range(gs: GameState, unit) -> List[Tuple[int,int]]:
+def compute_move_range(gs: GameState, unit) -> list[tuple[int, int]]:
     """
-    Return all tiles the unit can move to, excluding occupied by enemies.
-    Uses Dijkstra float costs.
+    Return tiles to highlight for movement.
+
+    Rules:
+    - Can't step onto enemy-occupied tiles.
+    - Can traverse through allies.
+    - Can't end on occupied tiles (ally/enemy) except own start tile.
+    - UX: highlight friendly-occupied tiles if reachable (pass-through), but movement confirm will still block ending there.
     """
-    occ = {(u.x, u.y) for u in gs.living() if u.id != unit.id and u.team != unit.team}
-    reach = reachable_tiles(gs.grid, unit, unit.pos())
-    tiles = [pos for pos, cost in reach.items() if pos not in occ]
+    enemy_blocked = {(u.x, u.y) for u in gs.living()
+                     if u.id != unit.id and u.team != unit.team}
+
+    # Any occupied tile (excluding self)
+    occupied_any = {(u.x, u.y) for u in gs.living() if u.id != unit.id}
+
+    # Friendlies (for pass-through highlighting)
+    friendly_occ = {(u.x, u.y) for u in gs.living()
+                    if u.id != unit.id and u.team == unit.team}
+
+    reach = reachable_tiles_blocked(gs.grid, unit, unit.pos(), enemy_blocked)
+
+    # Endable tiles: reachable and not occupied
+    endable = [pos for pos in reach.keys() if pos not in occupied_any]
+
+    # Highlight extras: reachable friendly-occupied tiles (pass-through)
+    pass_through = [pos for pos in reach.keys() if pos in friendly_occ]
+
+    tiles = list(set(endable) | set(pass_through))
     return tiles
 
 def compute_attack_range(gs: GameState, unit) -> List[Tuple[int,int]]:
@@ -133,6 +154,30 @@ def compute_spell_targets(gs: GameState, caster, spell_key: str):
     out.sort(key=lambda p: (p[1], p[0]))
     return out
 
+def compute_spell_area(gs: GameState, caster, spell_key: str) -> list[tuple[int,int]]:
+    """
+    Return all tiles in spell range (Manhattan diamond), regardless of occupancy.
+    Used for range highlighting (like attack_area).
+    """
+    prof = get_spell_profile(spell_key)
+    rng = int(prof.get("range", 1) or 1)
+
+    cx, cy = caster.x, caster.y
+    area: list[tuple[int,int]] = []
+
+    for dx in range(-rng, rng + 1):
+        for dy in range(-rng, rng + 1):
+            d = abs(dx) + abs(dy)
+            if d == 0 or d > rng:
+                continue
+            tx, ty = cx + dx, cy + dy
+            if not gs.grid.in_bounds(tx, ty):
+                continue
+            area.append((tx, ty))
+
+    return area
+
+
 def reachable_tiles_blocked(grid, unit, start, blocked: set[tuple[int,int]]):
     """
     Like reachable_tiles(), but does not allow stepping onto blocked tiles.
@@ -213,13 +258,25 @@ def do_move_or_open_menu(gs: GameState):
         su.x, su.y = cx, cy
         gs.attack_targets = compute_attack_range(gs, su)
         open_menu(gs)
+    if gs.unit_at(cx, cy) and (cx, cy) != su.pos():
+        return  # occupied tile, ignore
+
 
 
 def open_menu(gs: GameState):
     gs.phase = "menu"
-    gs.menu_index = 0
+
+    su = gs.current_unit()
+    if su:
+        # Refresh targets from the unit's *current* position
+        gs.attack_targets = compute_attack_range(gs, su)
+
+    # Default to Attack iff there is at least one target in range; else Stay
+    gs.menu_index = 1 if (gs.attack_targets and len(gs.attack_targets) > 0) else 0
+
     gs.message = "Choose: Stay / Attack / Item / Magic"
     gs.preview_pos = None
+
 
 def menu_confirm(gs: GameState):
     su = gs.current_unit()
@@ -317,26 +374,50 @@ def cancel_spell_to_menu(gs: GameState):
 
 def perform_attack(gs: GameState):
     su = gs.current_unit()
-    if not su or not gs.target_positions: return
+    if not su or not gs.target_positions:
+        return
+
     tx, ty = gs.target_positions[gs.target_index]
     tgt = gs.unit_at(tx, ty)
     if not tgt:
         gs.log("Target invalid.")
-        cancel_to_menu(gs); return
+        cancel_to_menu(gs)
+        return
 
     gs.log(f"{su.name} attacks {tgt.name}!")
 
-    # Deterministic MVP damage
     base = su.attack - tgt.defense
     dmg = max(1, base)
 
     tgt.hp -= dmg
     gs.log(f"{tgt.name} takes {dmg} damage.")
+
+    killed = False
     if tgt.hp <= 0:
         tgt.alive = False
+        killed = True
         gs.log(f"{tgt.name} is defeated!")
 
+    # ---- EXP (v1) ----
+    # Only blue gains EXP for now (Chapter 0).
+    if su.team == "blue" and tgt.team != su.team:
+        xp = 10 + (20 if killed else 0)
+        events = su.gain_exp(xp)
+
+        # Minimal messaging for now (can be upgraded into the attack_anim sequence later)
+        for ev in events:
+            if ev["type"] == "exp":
+                gs.log(f"{su.name} gains {ev['amount']} EXP. (EXP {ev['exp']})")
+            elif ev["type"] == "level":
+                gains = ev.get("gains", {}) or {}
+                if gains:
+                    gain_txt = ", ".join([f"{k}+{v}" for k, v in gains.items()])
+                    gs.log(f"{su.name} reaches Level {ev['level']}! ({gain_txt})")
+                else:
+                    gs.log(f"{su.name} reaches Level {ev['level']}!")
+
     end_unit_action(gs)
+
 
 def apply_item_effect(gs: GameState, user, target, item_key: str) -> int:
     """

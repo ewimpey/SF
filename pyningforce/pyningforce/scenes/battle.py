@@ -2,6 +2,9 @@
 import pygame
 import os
 from typing import Optional, Tuple
+import json
+from importlib.resources import files
+
 from ..engine import (
     GameState, start_battle,
     compute_move_range, compute_attack_range,
@@ -11,6 +14,8 @@ from ..engine import (
     compute_spell_targets, apply_spell_effect, get_spell_name, cancel_spell_to_menu,
     get_spell_profile
 )
+from ..engine.saveio import save_profile, load_profile, list_profiles
+
 from ..render.assets import load_tile_images, load_character_images
 from ..engine.actions import ai_plan_turn, a_star
 from ..render.effects import get_frames as get_effect_frames
@@ -18,10 +23,15 @@ from ..render.effects import get_frames as get_effect_frames
 from ..engine.weapons import get_weapon_profile
 from ..engine.items import get_item_profile
 from ..engine.magic import get_spell_profile
+from ..engine.leveling import grant_exp, level_up
+from ..engine.actions import compute_spell_area
 
 
+# For development w Chapter 0:
+CH0_MAPS = ["map01.json", "map02.json", "map03.json"]
 
-TILE_SIZE = 64
+
+TILE_SIZE = 96
 MENU_ITEMS = ["Stay","Attack","Item","Magic"]
 ITEM_H = 28
 UI_PADDING = 10
@@ -49,10 +59,32 @@ def mouse_to_grid(cols:int, rows:int, mx: int, my: int) -> Optional[Tuple[int,in
     gx, gy = mx // TILE_SIZE, my // TILE_SIZE
     return (gx, gy) if in_bounds(cols, rows, gx, gy) else None
 
+
+
 class BattleScene:
-    def __init__(self):
-        self.gs: GameState = start_battle("map01.json")
+    def __init__(self, map_name: str = "map01.json"):
+        self.map_name = map_name
+        self.gs: GameState = start_battle(self.map_name)
         self.cols, self.rows = self.gs.grid.w, self.gs.grid.h
+
+        # save profile
+        self.profile = None
+        self.profiles = list_profiles()   # dynamic list
+        if not self.profiles:
+            self.profile = "default"
+        else:
+            self.profile = self.profiles[0]
+        
+
+
+        # --- Visual-only map overlays ("decor") ---
+        self.map_data = self._load_map_json(self.map_name)
+        self.decor = self.map_data.get("decor", []) or []
+
+        # key -> base Surface (square), plus a (key,w,h)->scaled cache
+        self.decor_base = self._build_placeholder_decor_base()
+        self._decor_scaled_cache: dict[tuple[str, int, int], pygame.Surface] = {}
+
 
         # UI height should be big enough for header + 4 menu items + padding
         HEADER_H = 28
@@ -83,6 +115,17 @@ class BattleScene:
 
         self.inspect_scroll = 0
 
+        self.text_pages = [
+            "Pyning Force: Chapter 0",
+            "The Training Grounds.\n\nPress Enter to begin."
+        ]
+        self.text_index = 0
+
+        # Enter text mode at boot
+        self.gs.phase = "text"
+        self.gs.message = self.text_pages[self.text_index]
+
+
         # Load images
         self.tile_images = load_tile_images(TILE_SIZE)
         self.char_images = load_character_images(map_size=TILE_SIZE, battle_size=256)
@@ -112,6 +155,119 @@ class BattleScene:
         self.attack_next_ms = 0
         self.attack_step_delay = 1050    # ms between message steps
 
+    def continue_to_next_battle(self):
+        # Determine current index from map
+        cur_idx = self._chapter0_index_for_map(self.map_name)
+        next_idx = cur_idx + 1
+
+        if next_idx >= len(CH0_MAPS):
+            # Chapter complete: clear snapshot by saving a fresh state at end (optional)
+            self.gs.message = "Chapter 0 complete! (R to restart)"
+            return
+
+        next_map = CH0_MAPS[next_idx]
+
+        # Build roster from CURRENT blue units (persist growth/items)
+        blue_units = [u for u in self.gs.units if u.team == "blue" and u.alive]
+        self._heal_force_full(blue_units)
+
+        # Start next battle using that roster
+        new_gs = start_battle(next_map, blue_override_units=blue_units)
+
+        # Save: campaign advanced + snapshot is now the new battle
+        campaign = {"chapter0_index": next_idx}
+        save_profile(self.profile, new_gs, next_map, campaign=campaign)
+
+        # Apply to current scene
+        self.apply_loaded_snapshot(next_map, new_gs)
+        self.gs.message = f"Battle {next_idx + 1} begins!"
+        
+    def _heal_force_full(self, units):
+        for u in units:
+            u.hp = u.max_hp
+            u.mp = u.max_mp
+
+    def _chapter0_index_for_map(self, map_name: str) -> int:
+        try:
+            return CH0_MAPS.index(map_name)
+        except ValueError:
+            return 0
+    
+    def apply_loaded_snapshot(self, loaded_map: str, loaded_gs):
+        """
+        Apply a loaded battle snapshot to this scene.
+        Keeps all non-engine rendering stuff (fonts, window, etc.) intact.
+        """
+        self.map_name = loaded_map
+        self.gs = loaded_gs
+
+        # Reload visual-only map data (decor overlays)
+        self.map_data = self._load_map_json(self.map_name)
+        self.decor = self.map_data.get("decor", []) or []
+        self._decor_scaled_cache.clear()
+
+        # Refresh dimensions
+        self.cols, self.rows = self.gs.grid.w, self.gs.grid.h
+
+        # Put cursor on the current unit for a nice resume feel
+        su = self.gs.current_unit()
+        if su:
+            self.gs.cursor = (su.x, su.y)
+            self.gs.preview_pos = (su.x, su.y)
+
+    def _load_map_json(self, name: str) -> dict:
+        """
+        Load map json from the packaged content folder (same place start_battle uses).
+        Visual-only usage: decor overlays, etc.
+        """
+        p = files("pyningforce.content.maps").joinpath(name)
+        with p.open("r", encoding="utf-8") as f:
+            return json.load(f)
+
+    def _build_placeholder_decor_base(self) -> dict[str, pygame.Surface]:
+        """
+        Placeholder square "assets" (no file required).
+        When you later add a real square PNG, you can swap this loader.
+        """
+        out: dict[str, pygame.Surface] = {}
+
+        # A simple "chunky wall" placeholder: dark stone with lighter blocks.
+        s = pygame.Surface((TILE_SIZE, TILE_SIZE), pygame.SRCALPHA)
+        s.fill((55, 55, 60))
+
+        # fake bricks
+        brick = (75, 75, 85)
+        mortar = (35, 35, 40)
+        step = TILE_SIZE // 4
+        for by in range(0, TILE_SIZE, step):
+            offset = 0 if (by // step) % 2 == 0 else step // 2
+            for bx in range(-offset, TILE_SIZE, step):
+                r = pygame.Rect(bx + 2, by + 2, step - 4, step - 4)
+                pygame.draw.rect(s, brick, r, border_radius=3)
+                pygame.draw.rect(s, mortar, r, 2, border_radius=3)
+
+        # slight highlight
+        pygame.draw.rect(s, (110, 110, 125), pygame.Rect(2, 2, TILE_SIZE - 4, TILE_SIZE - 4), 2, border_radius=6)
+
+        out["wall_chunk"] = s
+        return out
+
+    def _get_decor_image(self, key: str, w_tiles: int, h_tiles: int) -> pygame.Surface | None:
+        base = self.decor_base.get(key)
+        if not base:
+            return None
+
+        cache_key = (key, int(w_tiles), int(h_tiles))
+        if cache_key in self._decor_scaled_cache:
+            return self._decor_scaled_cache[cache_key]
+
+        target_w = int(w_tiles) * TILE_SIZE
+        target_h = int(h_tiles) * TILE_SIZE
+        img = pygame.transform.smoothscale(base, (target_w, target_h))
+        self._decor_scaled_cache[cache_key] = img
+        return img
+
+    
     def _unit_fx(self, u) -> str:
         """
         Per-character fallback FX.
@@ -303,6 +459,15 @@ class BattleScene:
             tgt.hp -= dmg
             self.gs.log(f"{tgt.name} takes {dmg} damage.")
 
+        def step3_exp():
+            # EXP: on hit (blue team only for Chapter 0)
+            if attacker.team == "blue" and tgt.team != attacker.team:
+                gained, leveled_msgs = grant_exp(attacker, 20)
+                if gained:
+                    self.gs.log(f"{attacker.name} gains {gained} EXP.")
+                for m in leveled_msgs:
+                    self.gs.log(m)
+
 
 
         def step_exhausted_if_dead():
@@ -310,6 +475,14 @@ class BattleScene:
             if tgt.hp <= 0 and tgt.alive:
                 tgt.alive = False
                 self.gs.log(f"{tgt.name} is exhausted!")
+
+                # EXP: kill bonus
+                if attacker.team == "blue" and tgt.team != attacker.team:
+                    gained, leveled_msgs = grant_exp(attacker, 20)
+                    if gained:
+                        self.gs.log(f"{attacker.name} gains {gained} EXP.")
+                    for m in leveled_msgs:
+                        self.gs.log(m)
             else:
                 # If not dead, keep the last message on screen by doing nothing
                 # (we still want a pause before ending the action)
@@ -322,6 +495,7 @@ class BattleScene:
             (step1, self.attack_step_delay),
             (step_fx, 400),
             (step2, self.attack_step_delay),
+            (step3_exp, self.attack_step_delay),
             (step_exhausted_if_dead, self.attack_step_delay),
             (step_end, 0),
         ]
@@ -560,13 +734,51 @@ class BattleScene:
                     info = self.gs.grid.terrain_info(x, y)
                     pygame.draw.rect(surf, info["color"], rect)
 
-            pygame.draw.rect(surf, DARK, rect, 1)
+                pygame.draw.rect(surf, DARK, rect, 1)
+        # after base tiles
+        self.draw_decor(surf, x0, y0, x1, y1)
 
 
 
+
+    def draw_decor(self, surf, x0: int, y0: int, x1: int, y1: int):
+        """
+        Draw visual overlays that do NOT affect gameplay.
+        layer "ground" draws over tiles but under units.
+        """
+        if not self.decor:
+            return
+
+        for d in self.decor:
+            try:
+                key = str(d.get("key", "")).strip()
+                layer = str(d.get("layer", "ground"))
+                x = int(d.get("x", 0))
+                y = int(d.get("y", 0))
+                w = int(d.get("w", 1))
+                h = int(d.get("h", 1))
+            except Exception:
+                continue
+
+            if not key or layer != "ground":
+                continue
+
+            # quick reject if fully off the visible tile window
+            if (x + w) < x0 or x >= x1 or (y + h) < y0 or y >= y1:
+                continue
+
+            img = self._get_decor_image(key, w, h)
+            if not img:
+                continue
+
+            sx = x * TILE_SIZE - self.cam_x
+            sy = y * TILE_SIZE - self.cam_y
+            surf.blit(img, (sx, sy))
+
+    
     def draw_message_box(self, surf):
         # Only show during attack animation/message sequencing
-        if self.gs.phase != "attack_anim":
+        if self.gs.phase not in ("attack_anim", "text"):
             return
 
         msg = (self.gs.message or "").strip()
@@ -740,10 +952,15 @@ class BattleScene:
             self.gs.phase = "explore"
             self.gs.inspected_unit_id = None
             self.gs.message = "Explore: arrows to move, Enter to inspect, ESC/Space to return."
+            
+            # ✅ allow holding arrows (delay, interval in ms)
+            pygame.key.set_repeat(220, 45)
             return
+            
 
         # Exit explore / inspect back to prior phase
         if self.gs.phase in ("explore", "inspect"):
+            pygame.key.set_repeat()
             # Close inspect if open
             self.gs.inspected_unit_id = None
 
@@ -769,18 +986,27 @@ class BattleScene:
         """If cursor is on a unit, open the inspect panel."""
         self.inspect_scroll = 0
         u = self.gs.unit_at(*self.gs.cursor)
+        
+            # ✅ Special-case: current unit is drawn at a "ghost" tile in explore/inspect.
+        # unit_at() won't find it because su.x/su.y haven't changed yet.
+        if not u and self.gs.phase == "explore":
+            su = self.gs.current_unit()
+            ghost_pos = self.gs.explore_prev_preview  # saved when entering explore
+            if su and ghost_pos is not None and self.gs.cursor == ghost_pos:
+                u = su
+        
         if not u:
             return
         self.gs.inspected_unit_id = u.id
         self.gs.phase = "inspect"
-        self.gs.message = f"Inspecting {u.name}. ESC to close."
+        #self.gs.message = f"Inspecting {u.name}. ESC to close."
 
     def close_inspect(self):
         """Close inspect panel and return to explore mode."""
         if self.gs.phase == "inspect":
             self.gs.inspected_unit_id = None
             self.gs.phase = "explore"
-            self.gs.message = "Explore: arrows to move, Enter to inspect, ESC/Space to return."
+            #self.gs.message = "Explore: arrows to move, Enter to inspect, ESC/Space to return."
     
     def _draw_unit(self, surf, u, x, y):
         sx = x * TILE_SIZE - self.cam_x
@@ -973,8 +1199,12 @@ class BattleScene:
 
             # show name only (MP cost messaging is handled in the cast step for now)
             name = get_spell_name(key)
+            prof = get_spell_profile(key)
+            mp_cost = int(prof.get("mp_cost", 0) or 0)
+
+            label = f"{name}  ({mp_cost} MP)"
             color = MENU_HILITE if selected else WHITE
-            surf.blit(self.font_big.render(name, True, color), (panel_x + 28, y))
+            surf.blit(self.font_big.render(label, True, color), (panel_x + 28, y))
 
     def draw_inspect_panel(self, surf):
         if self.gs.phase != "inspect" or not self.gs.inspected_unit_id:
@@ -1010,6 +1240,7 @@ class BattleScene:
         # --- Left: core stats ---
         left_lines = [
             f"Weapon: {get_weapon_name(u.weapon)}",
+            f"LVL: {getattr(u, 'level', 1)}   EXP: {getattr(u, 'exp', 0)}",
             f"HP: {u.hp}/{u.max_hp}   MP: {u.mp}/{u.max_mp}",
             f"ATK: {u.attack}   DEF: {u.defense}",
             f"MOV: {u.move}   AGI: {u.agility}",
@@ -1107,6 +1338,11 @@ class BattleScene:
         if self.gs.winner:
             msg += "  |  R: Restart"
 
+        # Don't show the bottom instructions/message while inspecting;
+        # inspect will be shown as a popup instead.
+        if self.gs.phase == "inspect":
+            msg = ""
+
         pad = 10
 
         # If a menu panel is open on the left, draw the message to the RIGHT of it
@@ -1120,6 +1356,24 @@ class BattleScene:
 
         max_w = max(50, bar_w - text_x - pad)
         lines = self._wrap_text(self.font_big, msg, max_w)[:2]
+
+        u = self.gs.current_unit()
+        if u:
+            hp_line = f"HP {u.hp}/{u.max_hp}"
+            mp_line = f"MP {getattr(u, 'mp', 0)}/{getattr(u, 'max_mp', 0)}"
+            name_line = f"{u.name} ({u.class_name})"
+
+            name_surf = self.font_big.render(name_line, True, WHITE)
+            stats_surf = self.font_big.render(f"{hp_line}   {mp_line}", True, WHITE)
+
+            status_w = max(name_surf.get_width(), stats_surf.get_width())
+            status_h = name_surf.get_height() + stats_surf.get_height() + 4
+
+            sx = bar_x + bar_w - status_w - pad
+            sy = bar_y + pad
+
+            surf.blit(name_surf, (sx, sy))
+            surf.blit(stats_surf, (sx, sy + name_surf.get_height() + 4))
 
         y = bar_y + 10
         for line in lines:
@@ -1229,6 +1483,8 @@ class BattleScene:
             self.gs.spell_key = spell_key
 
             targets = compute_spell_targets(self.gs, su, spell_key)
+            self.gs.attack_area = compute_spell_area(self.gs, su, spell_key)
+            self.gs.attack_targets = targets
             if not targets:
                 self.gs.message = "No valid target."
                 self.gs.spell_key = None
@@ -1287,11 +1543,81 @@ class BattleScene:
 
 
                 elif event.type == pygame.KEYDOWN:
+                    # Don't accept input during these animations
                     if self.gs.phase in ("ai_moving", "ai_pause", "attack_anim"):
                         continue
 
+                    # --- Save/Load (kid-friendly hotkeys) ---
+                    mods = pygame.key.get_mods()
+                    if event.key == pygame.K_p and (mods & pygame.KMOD_CTRL) and (mods & pygame.KMOD_SHIFT):
+                        # refresh list in case a new save appeared
+                        self.profiles = list_profiles()
+
+                        # Ensure there's always *some* profile string
+                        if not self.profiles:
+                            self.profile = "default"
+                            self.gs.message = "Profile: default (new)"
+                            continue
+
+                        # If current profile isn't in list, snap to first; else advance
+                        if self.profile not in self.profiles:
+                            self.profile = self.profiles[0]
+                        else:
+                            i = self.profiles.index(self.profile)
+                            self.profile = self.profiles[(i + 1) % len(self.profiles)]
+
+                        # Try loading the selected profile's battle snapshot immediately
+                        try:
+                            _, snap = load_profile(self.profile)
+                            if snap:
+                                loaded_map, loaded_gs = snap
+                                self.apply_loaded_snapshot(loaded_map, loaded_gs)
+                                self.gs.message = f"Loaded ({self.profile})."
+                            else:
+                                self.gs.message = f"Profile: {self.profile} (no battle in progress)"
+                        except FileNotFoundError:
+                            self.gs.message = f"Profile: {self.profile} (new)"
+                        except Exception as e:
+                            self.gs.message = f"Profile switch failed: {e}"
+
+                        continue
+
+
+                    if event.key == pygame.K_s:
+                        try:
+                            save_profile(self.profile, self.gs, self.map_name)
+                            self.gs.message = f"Saved ({self.profile})."
+                        except Exception as e:
+                            self.gs.message = f"Save failed: {e}"
+                        continue
+
+                    # Load 
+                    if event.key == pygame.K_l:
+                        try:
+                            _, snap = load_profile(self.profile)
+                            if not snap:
+                                self.gs.message = f"No battle in progress for {self.profile}."
+                                continue
+                            loaded_map, loaded_gs = snap
+                            self.map_name = loaded_map
+                            self.gs = loaded_gs
+                            # reload decor etc (your existing code)
+                            self.gs.message = f"Loaded ({self.profile})."
+                        except FileNotFoundError:
+                            self.gs.message = f"No save for {self.profile}."
+                        except Exception as e:
+                            self.gs.message = f"Load failed: {e}"
+                        continue
+
+                        
+                    # Restart (dev)
                     if event.key == pygame.K_r:
-                        self.gs = start_battle("map01.json")
+                        self.gs = start_battle(self.map_name)
+                        # reload decor for the map
+                        self.map_data = self._load_map_json(self.map_name)
+                        self.decor = self.map_data.get("decor", []) or []
+                        self._decor_scaled_cache.clear()
+
                         self.cols, self.rows = self.gs.grid.w, self.gs.grid.h
                         su = self.gs.current_unit()
                         if su:
@@ -1299,94 +1625,131 @@ class BattleScene:
                             self.gs.attack_targets = compute_attack_range(self.gs, su)
                             self.gs.preview_pos = (su.x, su.y)
                             self.gs.cursor = (su.x, su.y)
-                    elif self.gs.winner:
-                        pass
-                    else:
+                        continue
+
+                    
+                    if self.gs.winner == "blue" and event.key == pygame.K_n:
+                        self.continue_to_next_battle()
+                        continue
+
+                    if self.gs.winner:
+                        continue
+
+                    # ✅ Intro / text screens: consume ALL keys here
+                    if self.gs.phase == "text":
+                        if event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                            self.text_index += 1
+                            if self.text_index >= len(self.text_pages):
+                                self.gs.phase = "move_select"
+                                self.gs.message = "Move: choose a tile, Enter to confirm."
+                                # Optional: snap cursor/preview to current unit
+                                su = self.gs.current_unit()
+                                if su:
+                                    self.gs.cursor = (su.x, su.y)
+                                    self.gs.preview_pos = (su.x, su.y)
+                            else:
+                                self.gs.message = self.text_pages[self.text_index]
+
+                        elif event.key == pygame.K_ESCAPE:
+                            # skip intro
+                            self.gs.phase = "move_select"
+                            self.gs.message = "Move: choose a tile, Enter to confirm."
+                            su = self.gs.current_unit()
+                            if su:
+                                self.gs.cursor = (su.x, su.y)
+                                self.gs.preview_pos = (su.x, su.y)
+
+                        # IMPORTANT: do NOT return; just consume this keypress
+                        continue
+
+                    # --- Inspect scrolling ---
+                    if self.gs.phase == "inspect":
+                        if event.key == pygame.K_UP:
+                            self.inspect_scroll = max(0, self.inspect_scroll - 1)
+                            continue
+                        if event.key == pygame.K_DOWN:
+                            self.inspect_scroll += 1
+                            continue
+                        self.close_inspect()
+                        continue
+
+                    # --- Global cancels for Explore / Inspect ---
+                    if event.key == pygame.K_ESCAPE:
                         if self.gs.phase == "inspect":
-                            # allow scrolling the inspect panel
-                            if event.key == pygame.K_UP:
-                                self.inspect_scroll = max(0, self.inspect_scroll - 1)
-                                continue
-                            if event.key == pygame.K_DOWN:
-                                self.inspect_scroll += 1
-                                continue
-                            # ESC/Space/Enter can close (keep your existing behavior)
                             self.close_inspect()
                             continue
+                        if self.gs.phase == "explore":
+                            self.toggle_explore()
+                            continue
 
-                        # --- Global cancels for Explore / Inspect ---
-                        if event.key == pygame.K_ESCAPE:
-                            if self.gs.phase == "inspect":
-                                self.close_inspect()
-                                continue
-                            if self.gs.phase == "explore":
-                                self.toggle_explore()  # exits explore
-                                continue
-                        if self.gs.phase in ("target_select", "item_target_select", "spell_target_select"):
-                            if event.key == pygame.K_LEFT and self.gs.target_positions:
-                                self.gs.target_index = (self.gs.target_index - 1) % len(self.gs.target_positions)
-                            elif event.key == pygame.K_RIGHT and self.gs.target_positions:
-                                self.gs.target_index = (self.gs.target_index + 1) % len(self.gs.target_positions)
-                            elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-                                self.handle_enter()
-                            elif event.key == pygame.K_ESCAPE:
-                                if self.gs.phase == "item_target_select":
-                                    cancel_item_to_menu(self.gs)
-                                elif self.gs.phase == "spell_target_select":
-                                    cancel_spell_to_menu(self.gs)
-                                else:
-                                    cancel_to_menu(self.gs)
+                    # --- Target selection ---
+                    if self.gs.phase in ("target_select", "item_target_select", "spell_target_select"):
+                        if event.key == pygame.K_LEFT and self.gs.target_positions:
+                            self.gs.target_index = (self.gs.target_index - 1) % len(self.gs.target_positions)
+                        elif event.key == pygame.K_RIGHT and self.gs.target_positions:
+                            self.gs.target_index = (self.gs.target_index + 1) % len(self.gs.target_positions)
+                        elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                            self.handle_enter()
+                        elif event.key == pygame.K_ESCAPE:
+                            if self.gs.phase == "item_target_select":
+                                cancel_item_to_menu(self.gs)
+                            elif self.gs.phase == "spell_target_select":
+                                cancel_spell_to_menu(self.gs)
+                            else:
+                                cancel_to_menu(self.gs)
+                        continue
 
+                    # --- Normal movement/menu input ---
+                    if event.key == pygame.K_LEFT:
+                        self.move_cursor(-1, 0)
+                    elif event.key == pygame.K_RIGHT:
+                        self.move_cursor(1, 0)
+                    elif event.key == pygame.K_UP:
+                        if self.gs.phase == "menu":
+                            self.gs.menu_index = (self.gs.menu_index - 1) % len(MENU_ITEMS)
+                        elif self.gs.phase == "item_select":
+                            su = self.gs.current_unit()
+                            stacks = self._inventory_stacks(su)
+                            if stacks:
+                                self.gs.item_index = (self.gs.item_index - 1) % len(stacks)
+                        elif self.gs.phase == "spell_select":
+                            su = self.gs.current_unit()
+                            spells = getattr(su, "spells", []) if su else []
+                            if spells:
+                                self.gs.spell_index = (self.gs.spell_index - 1) % len(spells)
                         else:
-                            if event.key == pygame.K_LEFT:
-                                self.move_cursor(-1, 0)
-                            elif event.key == pygame.K_RIGHT:
-                                self.move_cursor(1, 0)
-                            elif event.key == pygame.K_UP:
-                                if self.gs.phase == "menu":
-                                    self.gs.menu_index = (self.gs.menu_index - 1) % len(MENU_ITEMS)
-                                elif self.gs.phase == "item_select":
-                                    su = self.gs.current_unit()
-                                    stacks = self._inventory_stacks(su)
-                                    if stacks:
-                                        self.gs.item_index = (self.gs.item_index - 1) % len(stacks)
-                                elif self.gs.phase == "spell_select":
-                                    su = self.gs.current_unit()
-                                    spells = getattr(su, "spells", []) if su else []
-                                    if spells:
-                                        self.gs.spell_index = (self.gs.spell_index - 1) % len(spells)
-                                else:
-                                    self.move_cursor(0, -1)
-                            elif event.key == pygame.K_DOWN:
-                                if self.gs.phase == "menu":
-                                    self.gs.menu_index = (self.gs.menu_index + 1) % len(MENU_ITEMS)
-                                elif self.gs.phase == "item_select":
-                                    su = self.gs.current_unit()
-                                    stacks = self._inventory_stacks(su)
-                                    if stacks:
-                                        self.gs.item_index = (self.gs.item_index + 1) % len(stacks)
-                                elif self.gs.phase == "spell_select":
-                                    su = self.gs.current_unit()
-                                    spells = getattr(su, "spells", []) if su else []
-                                    if spells:
-                                        self.gs.spell_index = (self.gs.spell_index + 1) % len(spells)
-                                else:
-                                    self.move_cursor(0, 1)
+                            self.move_cursor(0, -1)
+                    elif event.key == pygame.K_DOWN:
+                        if self.gs.phase == "menu":
+                            self.gs.menu_index = (self.gs.menu_index + 1) % len(MENU_ITEMS)
+                        elif self.gs.phase == "item_select":
+                            su = self.gs.current_unit()
+                            stacks = self._inventory_stacks(su)
+                            if stacks:
+                                self.gs.item_index = (self.gs.item_index + 1) % len(stacks)
+                        elif self.gs.phase == "spell_select":
+                            su = self.gs.current_unit()
+                            spells = getattr(su, "spells", []) if su else []
+                            if spells:
+                                self.gs.spell_index = (self.gs.spell_index + 1) % len(spells)
+                        else:
+                            self.move_cursor(0, 1)
 
-                            elif event.key == pygame.K_ESCAPE:
-                                if self.gs.phase == "item_select":
-                                    self.gs.phase = "menu"
-                                    self.gs.message = "Choose: Stay / Attack / Item / Magic"
-                                elif self.gs.phase == "spell_select":
-                                    self.gs.phase = "menu"
-                                    self.gs.message = "Choose: Stay / Attack / Item / Magic"
-                                elif self.gs.phase == "menu":
-                                    cancel_menu_to_move(self.gs)
+                    elif event.key == pygame.K_ESCAPE:
+                        if self.gs.phase == "item_select":
+                            self.gs.phase = "menu"
+                            self.gs.message = "Choose: Stay / Attack / Item / Magic"
+                        elif self.gs.phase == "spell_select":
+                            self.gs.phase = "menu"
+                            self.gs.message = "Choose: Stay / Attack / Item / Magic"
+                        elif self.gs.phase == "menu":
+                            cancel_menu_to_move(self.gs)
 
-                            elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
-                                self.handle_enter()
-                            elif event.key == pygame.K_SPACE:
-                                self.toggle_explore()
+                    elif event.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                        self.handle_enter()
+                    elif event.key == pygame.K_SPACE:
+                        self.toggle_explore()
+
 
                 elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and not self.gs.winner:
                     win_w, win_h = self.window.get_size()

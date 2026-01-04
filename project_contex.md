@@ -1,290 +1,250 @@
-# Project Context (Battle Engine – Current State)
+# Pyning Force — Project Context
 
-## Project
+## 1. High‑Level Vision
 
-A Python tactics/RPG built for kids and family, inspired heavily by
-**Shining Force (Sega Genesis)**.
+**Pyning Force** is a kid‑friendly, turn‑based tactical RPG inspired by the SNES classics Shining Force and Shining Force II. It is designed for **short play sessions**, **multiple child profiles**, and **incremental feature growth**.
 
-Design goals:
+Primary goals:
 
-* Grid-based tactical combat
-* Deterministic, readable systems
-* Kid-friendly UX, but faithful to classic SRPG mechanics
-* Battle-first development (no overworld yet)
+* Be *immediately playable* by kids (ages ~6–10)
+* Support **short sessions** (save/load anytime, resume later)
+* Emphasize **clear feedback**, forgiving difficulty, and fun progression
+* Keep systems **simple, data‑driven**, and easy to extend
 
----
-
-## Current State (Working & Stable)
-
-### Core Battle Loop
-
-* Single battle map with:
-
-  * Player-controlled **Blue team**
-  * AI-controlled **Red team**
-* Deterministic turn order
-* Units move, attack, use items, cast spells, and end turns correctly
-
-### Rendering & Camera
-
-* Tile size is fixed in world-space (tiles do not scale when resizing window)
-* Canvas is rendered at a fixed logical resolution and scaled to window
-* Camera pans to keep cursor visible
-* Large maps are supported via camera scrolling
-* Movement / attack / spell ranges correctly respect camera offset
-
-### Movement
-
-* Movement range is highlighted
-* Cursor preview shows ghost position
-* Occupied tiles block movement
-* AI cannot path *through* other units
-
-### Attacking
-
-* Attacks are **weapon-based**
-* Range uses **Manhattan distance**
-* Attack area (diamond) is highlighted when choosing Attack
-* Valid targets are highlighted separately
-* Unarmed units can still attack at Manhattan distance = 1
-
-### Weapons
-
-* Weapons are **data-driven** (`weapons.json`)
-* Units reference weapons by key in `roster.json`
-* Weapon profiles define:
-
-  * Attack distances (`dists`)
-  * Stat bonuses (`attack`, `defense`, `agility`, `move`)
-  * Optional visual FX (`fx`)
-* Weapon display name comes from data (not hardcoded)
-* No weapon defaults to **Unarmed** (range 1, no bonuses)
-
-### Items
-
-* Items are **data-driven** (`items.json`)
-* Units have per-unit inventories
-* Duplicate items stack logically (e.g. *Medical Herb x2*)
-* Item usage flow:
-
-  1. Choose Item from menu
-  2. Select which item from stacked list
-  3. Select valid target(s)
-  4. Item effect applies with animation + message sequencing
-* Items can define:
-
-  * Target rules
-  * Effects
-  * Optional visual FX (`fx`)
-
-### Magic
-
-* Spells are **data-driven** (`spells.json`)
-* Supports:
-
-  * Ally-targeting spells (e.g. Heal)
-  * Enemy-targeting spells (e.g. Blaze)
-* Spells consume MP
-* Spell targeting UI mirrors Attack/Item targeting
-* Spell effects are sequenced and animated
-* Spells can define:
-
-  * MP cost
-  * Effect type (heal, damage, etc.)
-  * Optional visual FX (`fx`)
-
-### Visual Effects (FX System)
-
-* FX are sprite-sheet based animations
-* FX are lazy-loaded from `assets/render/effects`
-* FX are data-driven and resolved in this order:
-
-  * Spell FX
-  * Item FX
-  * Weapon FX
-  * Character FX
-  * Fallback: `slash`
-* Effects are centered on target tiles
-* Effects play *before* damage/heal text appears
-* Message box is hidden during FX playback to avoid overlap
-
-### Inspect / Explore Mode
-
-* Toggle with **Space**
-* Cursor can freely explore the full map
-* Enter on a unit opens Inspect
-* Inspect panel shows:
-
-  * Name & class
-  * Weapon
-  * HP / MP
-  * Core stats
-  * Items (stacked, pretty names)
-  * Spells (pretty names)
-* Inspect panel:
-
-  * Uses a two-column layout
-  * Is scrollable if content exceeds panel height
-* ESC / Space exits Inspect / Explore back to battle
-
-### Enemy AI (v1)
-
-* Red team is AI-controlled
-* AI behavior:
-
-  1. If it can attack this turn, it does
-  2. Otherwise, moves toward nearest enemy
-  3. Attacks lowest-HP target when possible
-  4. Otherwise waits
-* AI movement is animated tile-by-tile
-* AI respects blocked / occupied tiles
-
-### Combat Messaging & Animation
-
-* Actions are **sequenced**, not instantaneous:
-
-  1. Announcement message
-  2. FX animation
-  3. Effect resolution (damage/heal)
-  4. Result message
-  5. Exhausted message if applicable
-* Messages display in a **centered, blue, retro-style dialog box**
-* Message box only appears during `attack_anim` phase
+The game is currently in **Chapter 0: The Training Grounds**, which serves as both a tutorial and a testbed for core systems.
 
 ---
 
-## Current Architecture & Patterns
+## 2. Current Gameplay Loop (As Implemented)
 
-### GameState
+### Battle Gameplay
 
-* Holds authoritative battle state
-* Key phases include:
+* Grid‑based, turn‑based combat
+* Blue team (player) vs Red team (AI)
+* Movement, attack, items, magic
+* EXP + leveling during battle
+* HP/MP persist during battle, heal between battles
 
-  * `move_select`
-  * `menu`
-  * `item_select`
-  * `spell_select`
-  * `target_select`
-  * `item_target_select`
-  * `spell_target_select`
-  * `attack_anim`
-  * `ai_moving`
-  * `ai_pause`
-  * `explore`
-  * `inspect`
+### Campaign Flow (Current)
 
-### Separation of Concerns
+* Chapter 0 consists of **three battles**:
 
-* **Engine layer**
+  * `map01.json`
+  * `map02.json`
+  * `map03.json`
+* Player force persists across battles:
 
-  * Game logic
-  * AI planning
-  * Pathfinding
-  * Combat resolution math
-* **Scene layer**
+  * Levels, EXP, stats, inventory, spells
+  * HP/MP restored between battles
+* Battle completion unlocks the next battle
 
-  * Input handling
-  * Rendering
-  * Camera
-  * Animation timing
-  * UX (menus, inspect panels, messages)
+### Profiles & Saves
 
-### Design Principles
+* Multiple profiles (one per child)
+* Each profile has its own:
 
-* Data-driven where possible
-* Lazy loading for assets
-* Minimal rewrites
-* Small, composable state transitions
-* Deterministic outcomes (easy to debug)
+  * Persistent roster (blue units)
+  * Campaign progress
+  * Optional mid‑battle snapshot
+* Save/load works across restarts
+* Profiles can be switched in‑game
 
 ---
 
-## What Is Explicitly DONE
+## 3. Current Architecture
 
-* Items (stacking, targeting, FX)
-* Magic (ally & enemy spells)
-* Weapon-based combat
-* Character / weapon / spell FX resolution
-* Camera panning & large-map support
-* Inspect / explore UX
-* AI turns & animation
-* Retro message box UX
+### Core Modules
 
-These should **not** be reworked unless necessary.
+* **engine/**
+
+  * `state.py` — `GameState`, `start_battle`, grid + unit orchestration
+  * `actions.py` — movement, attacks, targeting, AI planning
+  * `leveling.py` — EXP, level‑up rules
+  * `items.py`, `weapons.py`, `magic.py` — data‑driven definitions
+  * `saveio.py` — profile save/load, versioned JSON
+
+* **scenes/**
+
+  * `BattleScene` — main tactical combat scene
+  * `ProfileSelectScene` — startup profile selection
+  * (Planned) `OverworldScene`
+
+* **content/**
+
+  * `maps/*.json` — battle maps and (soon) overworld maps
+  * `roster.json` — base unit templates
+
+* **render/**
+
+  * Tile rendering, sprites, FX, UI panels
+
+### Scene Model
+
+* Each scene manages its own input + draw loop
+* Scenes may transition by returning intent (planned for overworld)
+* BattleScene currently owns combat + UI + save/load hotkeys
 
 ---
 
-## Next Roadmap Options
+## 4. Save / Profile Design (Current & Planned)
 
-### 1️⃣ Experience & Growth
+### Save File Structure (Conceptual)
 
-* Gain XP for:
+```json
+{
+  "version": 1,
+  "profile": "M",
+  "campaign": {
+    "chapter0_index": 1,
+    "unlocked": [0, 1],
+    "overworld": {
+      "map": "overworld0.json",
+      "x": 2,
+      "y": 6
+    }
+  },
+  "profile_roster": {
+    "units": [ ... ]
+  },
+  "battle_snapshot": { ... }  // optional
+}
+```
 
-  * Attacking
-  * Defeating enemies
-* Level ups increase stats based on growth curves
-* Growth should be data-driven per class
+Key rules:
 
-### 2️⃣ Spell Levels
+* `campaign` **always exists**
+* `battle_snapshot` exists **only if mid‑battle**
+* Overworld saves should *not* create battle snapshots
+* Save versioning + migration is required for future changes
 
-* Multi-tier spells (Heal → Heal2, Blaze → Blaze2, etc.)
-* Increased power and/or range
-* Higher MP cost
+---
 
-### 3️⃣ Enemy Magic & Items
+## 5. Overworld (Planned, Minimal First Pass)
+
+### Design Philosophy
+
+The overworld is intentionally **small and simple**:
+
+* No combat
+* No AI
+* No pathfinding
+* No camera scrolling initially
+
+Purpose:
+
+* Serve as a hub between battles
+* Unlock battles progressively
+* Later host NPCs, shops, buildings
+
+### Overworld Features (Initial)
+
+* Small tile map (e.g. 12×8)
+* Player icon moves on grid
+* Stepping on a battle entrance triggers battle
+* Locked entrances show a message
+* After winning a battle, return to overworld
+
+### Overworld Triggers
+
+* Battle entrances
+* (Later) NPC dialogue
+* (Later) shops
+* (Later) buildings / interiors
+
+---
+
+## 6. Requested / Planned Features (From the Kids 🙂)
+
+### Magic Levels
+
+* Spells can have tiers (Heal I, Heal II, etc.)
+* Higher tiers cost more MP and are more powerful
+* Can be implemented as:
+
+  * separate spell keys, or
+  * leveled spell profiles
+
+### Enemy Magic
 
 * Enemies can cast spells
-* Enemies can use items
-* AI chooses between attack / spell / item
+* Uses the same spell system as players
+* AI chooses spells based on range / utility
+
+### Attacking Items
+
+* Items that deal damage (e.g. *Blizzard Rock*)
+* Uses item targeting logic (already exists)
+* Item profile defines:
+
+  * damage
+  * FX
+  * area (optional)
+
+### Weapon Equipment
+
+* Characters can equip/change weapons
+* Weapon affects:
+
+  * attack
+  * FX
+  * possibly range or special effects
+* Initial implementation: weapon swap only between battles
+
+### Adding Characters to the Force
+
+* New characters unlocked after battles
+* Added to profile roster
+* Spawned in future battles
+* Optional force size cap later
 
 ---
 
-## Out of Scope (For Now)
+## 7. UX / Design Constraints
 
-* World map / overworld
-* Campaign progression
-* Shops, equipment swapping
-* Save/load
-* Advanced AI behaviors
-* Animation polish beyond sprite FX
-
----
-
-## How GPT Should Work Next Session
-
-When implementing new features:
-
-1. Identify **where** it belongs (file + function)
-2. Respect existing state machine & patterns
-3. Propose the **smallest viable change**
-4. Avoid rewrites
-5. Prefer reuse of:
-
-   * Targeting logic
-   * Attack / spell / item sequencing
-   * FX resolution
-   * Inspect UI patterns
-6. Provide test steps after changes
-
-If context is missing, ask for:
-
-* `battle.py`
-* Engine actions
-* GameState definition
-* Data files (`weapons.json`, `items.json`, `spells.json`, `roster.json`)
+* Clear visual feedback is more important than realism
+* Avoid overwhelming UI
+* Prefer menus + popups over hidden hotkeys
+* Systems should fail gracefully (no crashes from bad saves)
+* Kids should never lose progress accidentally
 
 ---
 
-## High-Level Roadmap (Battle v1.0)
+## 8. Development Priorities (Next Steps)
 
-Maps / UX polish
-↓
-Items & Magic ✅
-↓
-Experience / Growth
-↓
-Spell Levels
-↓
-Enemy Magic & Items
-↓
-Battle v1.0 Complete
+### Phase 1 — Foundation for Overworld
+
+1. Finalize save format (`campaign`, optional `battle_snapshot`)
+2. Add save migration hook
+3. Decouple startup flow from always starting a battle
+
+### Phase 2 — Minimal Overworld
+
+4. Implement `OverworldScene`
+5. Add battle entrance triggers
+6. Return to overworld after battle win
+
+### Phase 3 — Fun Expansion
+
+7. Enemy magic
+8. Attacking items
+9. Weapon equip screen
+10. Character unlocks
+
+### Phase 4 — Polish
+
+11. Inspect popup refactor
+12. Battle summary screens
+13. Difficulty tuning
+
+---
+
+## 9. Guiding Principle
+
+> **Keep it playable first.**
+> Every new system should:
+>
+> * be optional
+> * be data‑driven
+> * make kids say “cool” more often than “huh?”
+
+This document defines the current state and intent of Pyning Force and should be used as the primary reference for future development discussions.
