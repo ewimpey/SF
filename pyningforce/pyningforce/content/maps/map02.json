@@ -20,7 +20,15 @@
       { "x": 9, "y": 11 },
       { "x": 10, "y": 11 },
       { "x": 8, "y": 10 },
-      { "x": 11, "y": 10 }
+      { "x": 11, "y": 10 },
+      { "x": 9, "y": 10 },
+      { "x": 10, "y": 10 },
+      { "x": 7, "y": 11 },
+      { "x": 12, "y": 11 },
+      { "x": 7, "y": 10 },
+      { "x": 12, "y": 10 },
+      { "x": 8, "y": 11 },
+      { "x": 11, "y": 11 }
     ],
     "red": [
       { "x": 2, "y": 2 },
@@ -36,11 +44,6 @@
     ]
   },
   "placements": [
-    { "unit": "Will", "team": "blue", "x": 9, "y": 11 },
-    { "unit": "Ana",   "team": "blue", "x": 10, "y": 11 },
-    { "unit": "Jeremy",     "team": "blue", "x": 8, "y": 10 },
-    { "unit": "Steven",   "team": "blue", "x": 11, "y": 10 },
-
     { "unit": "Slime", "team": "red",  "x": 2, "y": 2 },
     { "unit": "Goblin",  "team": "red",  "x": 3, "y": 4 },
     { "unit": "Slime", "team": "red",  "x": 1, "y": 6 },
@@ -53,6 +56,6 @@
 
     { "unit": "Slime", "team": "red",  "x": 6, "y": 7 },
 
-    { "unit": "Zomby",   "team": "red",  "x": 10, "y": 2 }
+    { "unit": "Slime",   "team": "red",  "x": 10, "y": 2 }
   ]
 }

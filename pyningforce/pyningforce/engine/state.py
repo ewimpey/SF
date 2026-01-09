@@ -148,10 +148,10 @@ class GameState:
     def check_win(self):
         if not self.team_units("blue"):
             self.winner = "red"
-            self.message = "PyNing Force has been defeated.....(R to restart)"
+            # Note: Message handled in BattleScene after auto-save
         elif not self.team_units("red"):
             self.winner = "blue"
-            self.message = "PyNing Force wins! (N for next battle)"
+            # Note: Message handled in BattleScene
 
 def load_roster() -> List[Dict[str, Any]]:
     p = files("pyningforce.content").joinpath("roster.json")
@@ -171,6 +171,14 @@ def _unit_from_roster(uid: str, team: str, spawn_xy: Dict[str, int], entry: Dict
 
     inv = list(entry.get("inventory") or [])
     spells = list(entry.get("spells") or [])
+
+    # Hierarchical spell system
+    spell_families = dict(entry.get("spell_families") or {})
+    spell_learns_data = entry.get("spell_learns", {})
+    # Convert string keys to int keys for spell_learns
+    spell_learns = {}
+    for level_str, learns in spell_learns_data.items():
+        spell_learns[int(level_str)] = learns
 
     stats = dict(entry.get("stats") or {})
     growth = dict(entry.get("growth") or {})
@@ -198,6 +206,8 @@ def _unit_from_roster(uid: str, team: str, spawn_xy: Dict[str, int], entry: Dict
         weapon=weapon,
         inventory=inv,
         spells=spells,
+        spell_families=spell_families,
+        spell_learns=spell_learns,
         x=x,
         y=y,
         agility=int(merged["agility"]),
@@ -368,14 +378,16 @@ def start_battle(map_name: str = "map01.json", blue_override_units: Optional[Lis
 
 
     # Any remaining blue spawns get filled from template roster
-    for xy in blue_spawns:
-        x, y = int(xy["x"]), int(xy["y"])
-        if (x, y) in used_positions:
-            continue
-        entry = blue_chars.pop(0) if blue_chars else roster_all[0]
-        u = _unit_from_roster(next_uid(), "blue", {"x": x, "y": y}, entry)
-        used_positions.add((x, y))
-        units.append(u)
+    # (but ONLY if we're not using blue_override_units - i.e., fresh battle from menu)
+    if blue_override_units is None:
+        for xy in blue_spawns:
+            x, y = int(xy["x"]), int(xy["y"])
+            if (x, y) in used_positions:
+                continue
+            entry = blue_chars.pop(0) if blue_chars else roster_all[0]
+            u = _unit_from_roster(next_uid(), "blue", {"x": x, "y": y}, entry)
+            used_positions.add((x, y))
+            units.append(u)
 
     # Red spawns (unchanged template fill)
     for xy in red_spawns:

@@ -13,9 +13,9 @@
       "max_hp": 15,
       "max_mp": 0
     },
-    "inventory": [],
+    "inventory": ["medical_herb", "medical_herb"],
     "move_modes": ["ground"],
-    "growth": { "hp": 0.55, "attack": 0.45, "defense": 0.35 }, 
+    "growth": { "hp": 0.55, "attack": 0.45, "defense": 0.35 },
     "start_level": 1
   },
   {
@@ -72,14 +72,44 @@
       "defense": 6,
       "max_hp": 12,
       "max_mp": 18
-    }, 
+    },
     "spells": ["heal"],
+    "spell_families": {
+      "heal": {
+        "unlocked_levels": [1]
+      }
+    },
+    "spell_learns": {
+      "2": [{"family": "heal", "level": 2}]
+    },
     "inventory": [],
     "start_level": 1
   },
+    {
+  "team": "blue",
+  "name": "Red Robin",
+  "class": "Birdman",
+  "weapon": "blazing_rod",
+  "sprite": "red_robin",
+  "stats": {
+    "agility": 7,
+    "move": 7,
+    "attack": 14,
+    "defense": 10,
+    "max_hp": 18,
+    "max_mp": 10
+  },
+  "fx": "flame-slash",
+  "spells": ["blaze2"],
+  "inventory": ["medical_herb"],
+  "move_modes": ["air"],
+  "growth": { "hp": 0.55, "attack": 0.45, "defense": 0.35 }, 
+  "start_level": 1
+},
   {
     "team": "red",
     "name": "Goblin",
+    "level": 2,
     "class": "Warrior",
     "weapon": "wooden_sword",
     "sprite": "goblin",
@@ -95,6 +125,7 @@
   {
     "team": "red",
     "name": "Slime",
+    "level": 1,
     "class": "Monster",
     "sprite": "monster",
     "stats": {
@@ -111,6 +142,7 @@
   {
   "team": "red",
   "name": "Radioactive Slime",
+  "level": 8,
   "class": "Slime",
   "sprite": "radioactive_slime",
   "stats": {
@@ -128,6 +160,7 @@
 {
   "team": "red",
   "name": "Zomby",
+  "level": 6,
   "class": "Zombie",
   "sprite": "zomby",
   "weapon": "short_axe",
@@ -145,6 +178,7 @@
 {
   "team": "red",
   "name": "Green Gool",
+  "level": 4,
   "class": "Monster",
   "sprite": "green_gool",
   "weapon": "skeleton_club",
@@ -162,6 +196,7 @@
 {
   "team": "red",
   "name": "Cheese Rat",
+  "level": 3,
   "class": "Rat",
   "sprite": "cheese_rat",
   "stats": {

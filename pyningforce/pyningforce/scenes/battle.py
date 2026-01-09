@@ -45,6 +45,8 @@ DARK = (30, 30, 30)
 WHITE = (255, 255, 255)
 BLACK = (0, 0, 0)
 CURSOR = (255, 230, 120)
+HIGHLIGHT = (255, 200, 100)
+TEXT_COLOR = (220, 220, 220)
 RANGE_MOVE = (90, 170, 255)
 RANGE_ATK = (255, 140, 140)
 MENU_BG = (35, 35, 40)
@@ -90,12 +92,17 @@ class BattleScene:
         HEADER_H = 28
         self.UI_H = max(170, HEADER_H + UI_PADDING + len(MENU_ITEMS) * ITEM_H + UI_PADDING + 20)
 
-        WIN_W, WIN_H = 1024, 768  # tweak as you like
-        self.window = pygame.display.set_mode((WIN_W, WIN_H), pygame.RESIZABLE)
+        # Reuse existing window instead of creating new one
+        self.window = pygame.display.get_surface()
+        if not self.window:
+            # Fallback if no window exists
+            WIN_W, WIN_H = 1024, 768
+            self.window = pygame.display.set_mode((WIN_W, WIN_H), pygame.RESIZABLE)
         pygame.display.set_caption("PyningForce - Battle")
         self.clock = pygame.time.Clock()
 
         # Treat BASE_* as the "canvas" size we draw into (and later scale, for now)
+        WIN_W, WIN_H = self.window.get_size()
         self.BASE_W = WIN_W
         self.BASE_H = WIN_H
 
@@ -107,6 +114,17 @@ class BattleScene:
         # Camera in pixels (top-left of viewport in map pixels)
         self.cam_x = 0
         self.cam_y = 0
+
+        # Smooth camera scrolling
+        self.cam_target_x = 0
+        self.cam_target_y = 0
+        self.camera_scrolling = False
+
+        # Smooth cursor animation
+        self.cursor_anim_x = 0.0
+        self.cursor_anim_y = 0.0
+        self.cursor_animating = False
+        self.prev_unit_id = None  # Track previous unit to detect turn changes
 
         self.canvas = pygame.Surface((self.BASE_W, self.BASE_H))
 
@@ -141,6 +159,13 @@ class BattleScene:
             # ensure cursor/preview on start
             self.gs.cursor = (su.x, su.y)
             self.gs.preview_pos = (su.x, su.y)
+            # Initialize cursor animation position (no animation at start)
+            self.cursor_anim_x = float(su.x)
+            self.cursor_anim_y = float(su.y)
+            self.cursor_animating = False
+            self.prev_unit_id = su.id  # Track starting unit
+            # Initialize camera instantly (no smooth scroll at start)
+            self.update_camera_to_cursor(smooth=False)
 
         # --- AI animation state ---
         self.ai_path = []              # list[(x,y)]
@@ -156,6 +181,10 @@ class BattleScene:
         self.attack_step_delay = 1050    # ms between message steps
 
     def continue_to_next_battle(self):
+        # Reset victory flag
+        if hasattr(self, '_victory_handled'):
+            delattr(self, '_victory_handled')
+
         # Determine current index from map
         cur_idx = self._chapter0_index_for_map(self.map_name)
         next_idx = cur_idx + 1
@@ -187,6 +216,43 @@ class BattleScene:
             u.hp = u.max_hp
             u.mp = u.max_mp
 
+    def _handle_defeat(self):
+        """
+        Auto-save on defeat with revived blue units.
+        Preserves all progression (levels, EXP, items, spells).
+        """
+        from ..engine.saveio import save_profile, load_profile
+        from ..engine.state import GameState, Grid
+
+        # Get all blue units (dead or alive)
+        blue_units = [u for u in self.gs.units if u.team == "blue"]
+
+        # Revive and heal all
+        for u in blue_units:
+            u.alive = True
+            u.hp = u.max_hp
+            u.mp = u.max_mp
+
+        # Load existing campaign to preserve progress
+        try:
+            _, campaign, _ = load_profile(self.profile)
+        except:
+            campaign = {"chapter0_index": 0}
+
+        # Create minimal GameState for roster save
+        temp_gs = GameState(
+            grid=Grid(w=10, h=10, tiles=[]),  # Dummy grid
+            units=blue_units,
+            turn_queue=[],
+            phase="deploy",
+            winner=None
+        )
+
+        # Save roster WITHOUT battle snapshot
+        save_profile(self.profile, temp_gs, self.map_name, campaign=campaign, save_snapshot=False)
+
+        self.gs.message = "Force defeated but saved! (R to retry with your team, L to load save)"
+
     def _chapter0_index_for_map(self, map_name: str) -> int:
         try:
             return CH0_MAPS.index(map_name)
@@ -214,6 +280,8 @@ class BattleScene:
         if su:
             self.gs.cursor = (su.x, su.y)
             self.gs.preview_pos = (su.x, su.y)
+            # Snap camera instantly when loading
+            self.update_camera_to_cursor(smooth=False)
 
     def _load_map_json(self, name: str) -> dict:
         """
@@ -428,9 +496,10 @@ class BattleScene:
         Stage an attack as:
         1) "A attacks B!"
         2) pause
-        3) "B takes X damage."
+        3) "B takes X damage." OR "A's attack missed!"
         4) pause
-        5) "B is exhausted!" (if dead) + end turn
+        5) "A gains X EXP" (based on level difference)
+        6) "B is exhausted!" (if dead) + end turn
         """
         tx, ty = target_pos
         tgt = self.gs.unit_at(tx, ty)
@@ -441,28 +510,59 @@ class BattleScene:
                 cancel_to_menu(self.gs)
             return
 
-        # Deterministic MVP damage (same as old perform_attack)
-        base = attacker.attack - tgt.defense
-        dmg = max(1, base)
+        # Calculate hit chance based on agility difference
+        import random
+        agility_diff = attacker.agility - tgt.agility
+
+        if agility_diff >= 5:
+            hit_chance = 0.98  # Attacker much faster
+        elif agility_diff >= -5:
+            hit_chance = 0.95  # Within 5 agility
+        elif agility_diff >= -10:
+            hit_chance = 0.85  # Defender 5-10 faster
+        else:
+            hit_chance = 0.75  # Defender 10+ faster
+
+        # Roll for hit
+        hit_roll = random.random()
+        hit_success = (hit_roll < hit_chance)
+
+        # Calculate damage if hit succeeds
+        if hit_success:
+            base = attacker.attack - tgt.defense
+            dmg = max(1, base)  # Minimum 1 damage on hit
+        else:
+            dmg = 0  # Miss
+
+        # Track miss state across steps
+        miss_occurred = (dmg == 0)
 
         def step1():
             self.gs.log(f"{attacker.name} attacks {tgt.name}!")
 
         def step_fx():
             fx = self.fx_for_attack(attacker)
-            
+
             self.gs.message = ""
             self.play_effect(self.fx_for_attack(attacker), (tx, ty))
 
 
         def step2():
-            tgt.hp -= dmg
-            self.gs.log(f"{tgt.name} takes {dmg} damage.")
+            nonlocal miss_occurred
+            if dmg <= 0:
+                miss_occurred = True
+                self.gs.log(f"{attacker.name}'s attack missed!")
+            else:
+                miss_occurred = False
+                tgt.hp -= dmg
+                self.gs.log(f"{tgt.name} takes {dmg} damage.")
 
         def step3_exp():
-            # EXP: on hit (blue team only for Chapter 0)
-            if attacker.team == "blue" and tgt.team != attacker.team:
-                gained, leveled_msgs = grant_exp(attacker, 20)
+            # Award miss EXP immediately if missed
+            if attacker.team == "blue" and tgt.team != attacker.team and miss_occurred:
+                from ..engine.leveling import calculate_combat_exp, grant_exp
+                exp_amount = calculate_combat_exp(attacker.level, tgt.level, damage=0, is_kill=False)
+                gained, leveled_msgs = grant_exp(attacker, exp_amount)
                 if gained:
                     self.gs.log(f"{attacker.name} gains {gained} EXP.")
                 for m in leveled_msgs:
@@ -476,17 +576,25 @@ class BattleScene:
                 tgt.alive = False
                 self.gs.log(f"{tgt.name} is exhausted!")
 
-                # EXP: kill bonus
+                # Single EXP award for kill
                 if attacker.team == "blue" and tgt.team != attacker.team:
-                    gained, leveled_msgs = grant_exp(attacker, 20)
+                    from ..engine.leveling import calculate_combat_exp, grant_exp
+                    exp_amount = calculate_combat_exp(attacker.level, tgt.level, damage=dmg, is_kill=True)
+                    gained, leveled_msgs = grant_exp(attacker, exp_amount)
                     if gained:
                         self.gs.log(f"{attacker.name} gains {gained} EXP.")
                     for m in leveled_msgs:
                         self.gs.log(m)
             else:
-                # If not dead, keep the last message on screen by doing nothing
-                # (we still want a pause before ending the action)
-                pass
+                # Target survived - award hit EXP if not a miss
+                if attacker.team == "blue" and tgt.team != attacker.team and not miss_occurred:
+                    from ..engine.leveling import calculate_combat_exp, grant_exp
+                    exp_amount = calculate_combat_exp(attacker.level, tgt.level, damage=dmg, is_kill=False)
+                    gained, leveled_msgs = grant_exp(attacker, exp_amount)
+                    if gained:
+                        self.gs.log(f"{attacker.name} gains {gained} EXP.")
+                    for m in leveled_msgs:
+                        self.gs.log(m)
 
         def step_end():
             end_unit_action(self.gs)
@@ -556,6 +664,9 @@ class BattleScene:
 
         spell_name = get_spell_name(spell_key)
 
+        # Capture spell result for EXP calculation
+        spell_result = {}
+
         def step1():
             self.gs.log(f"{caster.name} casts {spell_name} on {tgt.name}!")
 
@@ -565,7 +676,10 @@ class BattleScene:
             self.play_effect(self.fx_for_spell(caster, spell_key), (tx, ty))
 
         def step2():
+            nonlocal spell_result
             res = apply_spell_effect(self.gs, caster, tgt, spell_key)
+            spell_result = res  # Capture for step3_exp
+
             if not res.get("ok", True):
                 self.gs.log(res.get("reason", "Spell failed."))
                 return
@@ -583,6 +697,33 @@ class BattleScene:
             else:
                 self.gs.log("Nothing happens.")
 
+        def step3_exp():
+            # Award EXP for magic use (blue team only)
+            if caster.team == "blue" and spell_result.get("ok", True):
+                kind = spell_result.get("kind")
+                amt = int(spell_result.get("amount", 0))
+
+                if kind == "heal" and amt > 0:
+                    from ..engine.leveling import calculate_heal_exp, grant_exp
+                    exp_amount = calculate_heal_exp(amt)
+                    gained, leveled_msgs = grant_exp(caster, exp_amount)
+                    if gained:
+                        self.gs.log(f"{caster.name} gains {gained} EXP.")
+                    for m in leveled_msgs:
+                        self.gs.log(m)
+                elif kind == "damage":
+                    # Damage spells use combat EXP formula
+                    if tgt.team != caster.team:
+                        from ..engine.leveling import calculate_combat_exp, grant_exp
+                        # Check if the spell killed the target
+                        is_kill = (tgt.hp <= 0)
+                        exp_amount = calculate_combat_exp(caster.level, tgt.level, damage=amt, is_kill=is_kill)
+                        gained, leveled_msgs = grant_exp(caster, exp_amount)
+                        if gained:
+                            self.gs.log(f"{caster.name} gains {gained} EXP.")
+                        for m in leveled_msgs:
+                            self.gs.log(m)
+
         def step_exhausted_if_dead():
             if tgt.hp <= 0 and tgt.alive:
                 tgt.alive = False
@@ -599,6 +740,7 @@ class BattleScene:
             (step1, self.attack_step_delay),
             (step_fx, fx_delay_ms),
             (step2, self.attack_step_delay),
+            (step3_exp, self.attack_step_delay),  # <-- NEW
             (step_exhausted_if_dead, self.attack_step_delay),
             (step_end, 0),
         ]
@@ -685,45 +827,132 @@ class BattleScene:
         return out
 
     # ---- draw helpers (canvas space) ----
-    def update_camera_to_cursor(self, margin_tiles: int = 2):
+    def update_camera_to_cursor(self, margin_tiles: int = 2, smooth: bool = True, center: bool = False):
+        """
+        Update camera to follow cursor.
+
+        Args:
+            margin_tiles: Margin from edges (used if not centering)
+            smooth: If True, smooth scroll animation
+            center: If True, always center cursor in viewport
+        """
         cx, cy = self.gs.cursor
-        margin = margin_tiles * TILE_SIZE
 
         cur_px_x = cx * TILE_SIZE + TILE_SIZE // 2
         cur_px_y = cy * TILE_SIZE + TILE_SIZE // 2
 
-        # Desired cursor bounds inside viewport
-        left = self.cam_x + margin
-        right = self.cam_x + self.view_w - margin
-        top = self.cam_y + margin
-        bottom = self.cam_y + self.view_h - margin
+        if center:
+            # Center the cursor in viewport
+            target_cam_x = cur_px_x - (self.view_w // 2)
+            target_cam_y = cur_px_y - (self.view_h // 2)
+        else:
+            # Existing margin-based logic
+            margin = margin_tiles * TILE_SIZE
 
-        if cur_px_x < left:
-            self.cam_x = cur_px_x - margin
-        elif cur_px_x > right:
-            self.cam_x = cur_px_x - (self.view_w - margin)
+            # Calculate target camera position
+            target_cam_x = self.cam_x
+            target_cam_y = self.cam_y
 
-        if cur_px_y < top:
-            self.cam_y = cur_px_y - margin
-        elif cur_px_y > bottom:
-            self.cam_y = cur_px_y - (self.view_h - margin)
+            # Desired cursor bounds inside viewport
+            left = self.cam_x + margin
+            right = self.cam_x + self.view_w - margin
+            top = self.cam_y + margin
+            bottom = self.cam_y + self.view_h - margin
 
-        # Clamp camera to map bounds
+            if cur_px_x < left:
+                target_cam_x = cur_px_x - margin
+            elif cur_px_x > right:
+                target_cam_x = cur_px_x - (self.view_w - margin)
+
+            if cur_px_y < top:
+                target_cam_y = cur_px_y - margin
+            elif cur_px_y > bottom:
+                target_cam_y = cur_px_y - (self.view_h - margin)
+
+        # Clamp target camera to map bounds
         map_w_px = self.cols * TILE_SIZE
         map_h_px = self.rows * TILE_SIZE
-        self.cam_x = max(0, min(self.cam_x, map_w_px - self.view_w))
-        self.cam_y = max(0, min(self.cam_y, map_h_px - self.view_h))
-    
+        target_cam_x = max(0, min(target_cam_x, map_w_px - self.view_w))
+        target_cam_y = max(0, min(target_cam_y, map_h_px - self.view_h))
+
+        if smooth:
+            # Start smooth scrolling if camera needs to move
+            if abs(target_cam_x - self.cam_x) > 1 or abs(target_cam_y - self.cam_y) > 1:
+                self.cam_target_x = target_cam_x
+                self.cam_target_y = target_cam_y
+                self.camera_scrolling = True
+            else:
+                # Already at target, no scrolling needed
+                self.cam_x = target_cam_x
+                self.cam_y = target_cam_y
+                self.camera_scrolling = False
+        else:
+            # Instant snap
+            self.cam_x = target_cam_x
+            self.cam_y = target_cam_y
+            self.camera_scrolling = False
+
+    def tick_camera_scroll(self):
+        """Smoothly interpolate camera position toward target."""
+        if not self.camera_scrolling:
+            return
+
+        # Fast lerp - takes about 10-15 frames to reach target (166-250ms at 60fps)
+        scroll_speed = 0.25  # Higher = faster (0.25 = reaches 95% in ~12 frames)
+
+        dx = self.cam_target_x - self.cam_x
+        dy = self.cam_target_y - self.cam_y
+
+        # Apply interpolation
+        self.cam_x += dx * scroll_speed
+        self.cam_y += dy * scroll_speed
+
+        # Stop scrolling when very close to target
+        if abs(dx) < 1 and abs(dy) < 1:
+            self.cam_x = self.cam_target_x
+            self.cam_y = self.cam_target_y
+            self.camera_scrolling = False
+
+    def start_cursor_animation(self, from_pos: Tuple[int, int], to_pos: Tuple[int, int]):
+        """Start animating the cursor from one position to another."""
+        self.cursor_anim_x = float(from_pos[0])
+        self.cursor_anim_y = float(from_pos[1])
+        self.cursor_animating = True
+
+    def tick_cursor_animation(self):
+        """Smoothly interpolate cursor position toward target."""
+        if not self.cursor_animating:
+            return
+
+        target_x = float(self.gs.cursor[0])
+        target_y = float(self.gs.cursor[1])
+
+        # Fast lerp - same speed as camera
+        anim_speed = 0.25
+
+        dx = target_x - self.cursor_anim_x
+        dy = target_y - self.cursor_anim_y
+
+        # Apply interpolation
+        self.cursor_anim_x += dx * anim_speed
+        self.cursor_anim_y += dy * anim_speed
+
+        # Stop animating when very close to target
+        if abs(dx) < 0.05 and abs(dy) < 0.05:
+            self.cursor_anim_x = target_x
+            self.cursor_anim_y = target_y
+            self.cursor_animating = False
+
     def draw_grid(self, surf):
-        x0 = max(0, self.cam_x // TILE_SIZE)
-        y0 = max(0, self.cam_y // TILE_SIZE)
+        x0 = max(0, int(self.cam_x) // TILE_SIZE)
+        y0 = max(0, int(self.cam_y) // TILE_SIZE)
         x1 = min(self.cols, x0 + self.view_w // TILE_SIZE + 2)
         y1 = min(self.rows, y0 + self.view_h // TILE_SIZE + 2)
 
         for x in range(x0, x1):
             for y in range(y0, y1):
-                sx = x * TILE_SIZE - self.cam_x
-                sy = y * TILE_SIZE - self.cam_y
+                sx = x * TILE_SIZE - int(self.cam_x)
+                sy = y * TILE_SIZE - int(self.cam_y)
                 rect = pygame.Rect(sx, sy, TILE_SIZE, TILE_SIZE)
 
                 code = self.gs.grid.tiles[y][x]
@@ -771,8 +1000,8 @@ class BattleScene:
             if not img:
                 continue
 
-            sx = x * TILE_SIZE - self.cam_x
-            sy = y * TILE_SIZE - self.cam_y
+            sx = x * TILE_SIZE - int(self.cam_x)
+            sy = y * TILE_SIZE - int(self.cam_y)
             surf.blit(img, (sx, sy))
 
     
@@ -844,6 +1073,83 @@ class BattleScene:
             surf.blit(txt, (box_x + 16, y))
             y += 30
 
+    def draw_current_turn_indicator(self, surf):
+        """Draw current turn indicator in top-left corner."""
+        su = self.gs.current_unit()
+        # Show for both allies and enemies during their turn
+        if not su or self.gs.winner:
+            return
+        # Only show during active phases (not during explore/inspect/text/attack_anim)
+        if self.gs.phase not in ("move_select", "menu", "target_select", "item_select", "spell_select", "item_target_select", "spell_target_select", "ai_moving", "ai_pause"):
+            return
+
+        # Box dimensions
+        box_w = 240
+        box_h = 90
+        box_x = 10
+        box_y = 10
+
+        # Deep blue styling (same as message box)
+        bg = (28, 48, 96)
+        border = (200, 220, 255)
+        shadow = (0, 0, 0)
+
+        # Draw shadow, then box with border
+        pygame.draw.rect(surf, shadow, (box_x + 4, box_y + 4, box_w, box_h), border_radius=10)
+        pygame.draw.rect(surf, bg, (box_x, box_y, box_w, box_h), border_radius=10)
+        pygame.draw.rect(surf, border, (box_x, box_y, box_w, box_h), 3, border_radius=10)
+
+        # Text starting position
+        text_x = box_x + 12
+        text_y = box_y + 10
+        line_h = 24
+
+        # Row 1: Name Class Level (for player) or just Name (for enemies)
+        if su.team == "blue":
+            row1 = f"{su.name}  {su.class_name}  Lv{su.level}"
+        else:
+            row1 = su.name
+
+        text_surf = self.font_big.render(row1, True, WHITE)
+        surf.blit(text_surf, (text_x, text_y))
+
+        # Row 2: HP Bar + Text
+        text_y += line_h
+        hp_text = f"HP {su.hp}/{su.max_hp}"
+        text_surf = self.font.render(hp_text, True, WHITE)
+        surf.blit(text_surf, (text_x, text_y))
+
+        # HP bar (right side of text) - scaled to max_hp (max 100 units)
+        bar_x = text_x + 70
+        bar_y = text_y + 2
+        max_bar_w = 100  # Maximum bar width in pixels (for 100 HP)
+        # Scale bar width based on max_hp, capped at 100 pixels
+        bar_w = min(max_bar_w, su.max_hp)
+        bar_h = 14
+
+        hp_ratio = max(0, su.hp) / max(1, su.max_hp)
+        pygame.draw.rect(surf, BLACK, (bar_x, bar_y, bar_w, bar_h))
+        pygame.draw.rect(surf, GREEN, (bar_x, bar_y, int(bar_w * hp_ratio), bar_h))
+        pygame.draw.rect(surf, border, (bar_x, bar_y, bar_w, bar_h), 1)
+
+        # Row 3: MP Bar + Text
+        text_y += line_h
+        mp = getattr(su, 'mp', 0)
+        max_mp = getattr(su, 'max_mp', 0)
+        mp_text = f"MP {mp}/{max_mp}"
+        text_surf = self.font.render(mp_text, True, WHITE)
+        surf.blit(text_surf, (text_x, text_y))
+
+        # MP bar (right side of text) - scaled to max_mp (max 100 units)
+        bar_y = text_y + 2
+
+        if max_mp > 0:
+            # Scale bar width based on max_mp, capped at 100 pixels
+            bar_w = min(max_bar_w, max_mp)
+            mp_ratio = max(0, mp) / max_mp
+            pygame.draw.rect(surf, BLACK, (bar_x, bar_y, bar_w, bar_h))
+            pygame.draw.rect(surf, BLUE, (bar_x, bar_y, int(bar_w * mp_ratio), bar_h))
+            pygame.draw.rect(surf, border, (bar_x, bar_y, bar_w, bar_h), 1)
 
     def play_effect(self, name: str, tile_pos: Tuple[int, int], frame_ms: int = 50):
         """
@@ -859,7 +1165,7 @@ class BattleScene:
 
         # frames are out_size x out_size (128x128)
         fw, fh = frames[0].get_size()
-        anchor_px = (cx - fw // 2 - self.cam_x, cy - fh // 2 - self.cam_y)
+        anchor_px = (cx - fw // 2 - int(self.cam_x), cy - fh // 2 - int(self.cam_y))
 
 
         self.active_effects.append({
@@ -909,8 +1215,8 @@ class BattleScene:
     def draw_ranges(self, surf):
         def blit_tile_overlay(pos, color_rgba):
             x, y = pos
-            sx = x * TILE_SIZE - self.cam_x
-            sy = y * TILE_SIZE - self.cam_y
+            sx = x * TILE_SIZE - int(self.cam_x)
+            sy = y * TILE_SIZE - int(self.cam_y)
 
             # Don't draw if it's outside the visible viewport (top map area)
             if sx < -TILE_SIZE or sy < -TILE_SIZE or sx > self.view_w or sy > self.view_h:
@@ -1009,8 +1315,8 @@ class BattleScene:
             #self.gs.message = "Explore: arrows to move, Enter to inspect, ESC/Space to return."
     
     def _draw_unit(self, surf, u, x, y):
-        sx = x * TILE_SIZE - self.cam_x
-        sy = y * TILE_SIZE - self.cam_y
+        sx = x * TILE_SIZE - int(self.cam_x)
+        sy = y * TILE_SIZE - int(self.cam_y)
         rect = pygame.Rect(sx, sy, TILE_SIZE, TILE_SIZE)
 
         drawn = False
@@ -1063,9 +1369,14 @@ class BattleScene:
             self._draw_unit(surf, cu, px, py)
 
     def draw_cursor(self, surf):
-        x, y = self.gs.cursor
-        sx = x * TILE_SIZE - self.cam_x
-        sy = y * TILE_SIZE - self.cam_y
+        # Use animated cursor position if animating, otherwise use actual cursor
+        if self.cursor_animating:
+            x, y = self.cursor_anim_x, self.cursor_anim_y
+        else:
+            x, y = self.gs.cursor
+
+        sx = int(x * TILE_SIZE) - int(self.cam_x)
+        sy = int(y * TILE_SIZE) - int(self.cam_y)
         rect = pygame.Rect(sx, sy, TILE_SIZE, TILE_SIZE)
         pygame.draw.rect(surf, CURSOR, rect, 3)
 
@@ -1207,103 +1518,137 @@ class BattleScene:
             surf.blit(self.font_big.render(label, True, color), (panel_x + 28, y))
 
     def draw_inspect_panel(self, surf):
+        """Draw full-screen inspect panel with character portrait and stats."""
         if self.gs.phase != "inspect" or not self.gs.inspected_unit_id:
             return
         u = self.gs.unit_by_id(self.gs.inspected_unit_id)
         if not u:
             return
 
-        panel_x, panel_y = 10, self.ui_y + 10
-        panel_w = self.BASE_W - 20
-        panel_h = self.UI_H - 20
+        # Full-screen centered panel
+        panel_w = 700
+        panel_h = 600
+        panel_x = (self.BASE_W - panel_w) // 2
+        panel_y = (self.BASE_H - panel_h) // 2
 
-        pygame.draw.rect(surf, (20, 20, 25), (panel_x, panel_y, panel_w, panel_h))
-        pygame.draw.rect(surf, (120, 120, 140), (panel_x, panel_y, panel_w, panel_h), 2)
+        # Deep blue background (like message boxes)
+        bg = (28, 48, 96)
+        border = (200, 220, 255)
+        shadow = (0, 0, 0)
 
-        pad = 12
+        # Draw shadow, then panel with border
+        pygame.draw.rect(surf, shadow, (panel_x + 4, panel_y + 4, panel_w, panel_h), border_radius=10)
+        pygame.draw.rect(surf, bg, (panel_x, panel_y, panel_w, panel_h), border_radius=10)
+        pygame.draw.rect(surf, border, (panel_x, panel_y, panel_w, panel_h), 3, border_radius=10)
+
+        # Layout: Portrait on left (200px), info on right
+        portrait_w = 200
+        portrait_h = 200
+        portrait_x = panel_x + 20
+        portrait_y = panel_y + 20
+
+        # Draw portrait (unit sprite scaled up)
+        sprite_key = getattr(u, 'sprite', u.name.lower())
+        pair = self.char_images.get_pair(sprite_key)
+        map_sprite = pair.get("map") if pair else None
+        if map_sprite:
+            scaled_sprite = pygame.transform.scale(map_sprite, (portrait_w, portrait_h))
+            surf.blit(scaled_sprite, (portrait_x, portrait_y))
+        else:
+            # Fallback: draw colored circle
+            color = BLUE if u.team == "blue" else RED
+            center = (portrait_x + portrait_w // 2, portrait_y + portrait_h // 2)
+            pygame.draw.circle(surf, color, center, portrait_w // 2)
+
+        # Info column (right side)
+        info_x = portrait_x + portrait_w + 30
+        info_y = portrait_y
         line_h = 24
-        header_h = 28
 
-        # Header
-        pygame.draw.rect(surf, (35, 35, 45), (panel_x, panel_y, panel_w, header_h))
-        title = f"{u.name} ({u.class_name})"
-        surf.blit(self.font_big.render(title, True, WHITE), (panel_x + pad, panel_y + 4))
+        # Header: Name (and Class for allies only)
+        name_surf = self.font_big.render(u.name, True, HIGHLIGHT)
+        surf.blit(name_surf, (info_x, info_y))
+        info_y += 30
 
-        # Two columns: stats left, list right
-        col_gap = 20
-        left_w = int(panel_w * 0.48)
-        right_x = panel_x + pad + left_w + col_gap
-        right_w = panel_x + panel_w - pad - right_x
+        # Only show class for allies
+        if u.team == "blue":
+            class_surf = self.font.render(u.class_name, True, TEXT_COLOR)
+            surf.blit(class_surf, (info_x, info_y))
+            info_y += line_h
 
-        y0 = panel_y + header_h + 6
+        # Stats - build list based on team
+        stats = []
 
-        # --- Left: core stats ---
-        left_lines = [
-            f"Weapon: {get_weapon_name(u.weapon)}",
-            f"LVL: {getattr(u, 'level', 1)}   EXP: {getattr(u, 'exp', 0)}",
-            f"HP: {u.hp}/{u.max_hp}   MP: {u.mp}/{u.max_mp}",
-            f"ATK: {u.attack}   DEF: {u.defense}",
-            f"MOV: {u.move}   AGI: {u.agility}",
-        ]
-        y = y0
-        for line in left_lines:
-            surf.blit(self.font_big.render(line, True, WHITE), (panel_x + pad, y))
-            y += line_h
+        # Level and EXP only for allies
+        if u.team == "blue":
+            stats.append(f"Level: {getattr(u, 'level', 1)}")
+            stats.append(f"EXP: {getattr(u, 'exp', 0)}")
 
-        # --- Right: stacked items + spells ---
-        inv = list(getattr(u, "inventory", []) or [])
-        sp = list(getattr(u, "spells", []) or [])
+        # HP/MP for everyone
+        stats.append(f"HP: {u.hp}/{u.max_hp}")
+        stats.append(f"MP: {getattr(u, 'mp', 0)}/{getattr(u, 'max_mp', 0)}")
+        stats.append("")
 
-        item_lines: list[str]
-        spell_lines: list[str]
+        # Combat stats for everyone
+        stats.append(f"Attack: {u.attack}")
+        stats.append(f"Defense: {u.defense}")
+        stats.append(f"Agility: {u.agility}")
+        stats.append(f"Move: {u.move}")
+        stats.append("")
 
+        # Weapon for everyone
+        stats.append(f"Weapon: {get_weapon_name(u.weapon) if u.weapon else 'None'}")
+
+        for stat in stats:
+            if stat:
+                stat_surf = self.font.render(stat, True, TEXT_COLOR)
+                surf.blit(stat_surf, (info_x, info_y))
+            info_y += line_h
+
+        # Items section
+        info_y += 10
+        items_title = self.font.render("Items:", True, HIGHLIGHT)
+        surf.blit(items_title, (info_x, info_y))
+        info_y += line_h
+
+        inv = getattr(u, 'inventory', [])
         if inv:
-            stacks = self._stack_keys(inv)
-            item_lines = self._format_stacks(stacks, "item")
+            from collections import Counter
+            counts = Counter(inv)
+            for item_key, count in counts.items():
+                item_name = get_item_name(item_key)
+                item_text = f"{item_name} x{count}" if count > 1 else item_name
+                item_surf = self.font.render(item_text, True, TEXT_COLOR)
+                surf.blit(item_surf, (info_x + 10, info_y))
+                info_y += line_h
         else:
-            item_lines = ["None"]
+            none_surf = self.font.render("None", True, TEXT_COLOR)
+            surf.blit(none_surf, (info_x + 10, info_y))
+            info_y += line_h
 
-        if sp:
-            stacks = self._stack_keys(sp)
-            spell_lines = self._format_stacks(stacks, "spell")
+        # Spells section
+        info_y += 10
+        spells_title = self.font.render("Spells:", True, HIGHLIGHT)
+        surf.blit(spells_title, (info_x, info_y))
+        info_y += line_h
+
+        spells = getattr(u, 'spells', [])
+        if spells:
+            for spell_key in spells:
+                spell_name = get_spell_name(spell_key)
+                spell_surf = self.font.render(spell_name, True, TEXT_COLOR)
+                surf.blit(spell_surf, (info_x + 10, info_y))
+                info_y += line_h
         else:
-            spell_lines = ["None"]
+            none_surf = self.font.render("None", True, TEXT_COLOR)
+            surf.blit(none_surf, (info_x + 10, info_y))
 
-        # Build a single scrollable list for the right column
-        right_lines: list[str] = []
-        right_lines.append("Items:")
-        right_lines.extend([f"  {s}" for s in item_lines])
-        right_lines.append("")  # spacer
-        right_lines.append("Spells:")
-        right_lines.extend([f"  {s}" for s in spell_lines])
-
-        # Footer hint
-        footer = "UP/DOWN: Scroll   ESC/Space: Close"
-
-        # Compute visible area for right column
-        visible_h = panel_y + panel_h - pad - y0 - line_h  # leave room for footer
-        max_visible_lines = max(1, visible_h // line_h)
-
-        # Clamp scroll
-        max_scroll = max(0, len(right_lines) - max_visible_lines)
-        self.inspect_scroll = max(0, min(self.inspect_scroll, max_scroll))
-
-        view = right_lines[self.inspect_scroll:self.inspect_scroll + max_visible_lines]
-
-        y = y0
-        for line in view:
-            surf.blit(self.font_big.render(line, True, WHITE), (right_x, y))
-            y += line_h
-
-        # Scroll indicator
-        if max_scroll > 0:
-            indicator = f"{self.inspect_scroll + 1}/{max_scroll + 1}"
-            surf.blit(self.font.render(indicator, True, (180, 180, 200)),
-                    (panel_x + panel_w - 60, panel_y + 6))
-
-        # Footer
-        surf.blit(self.font.render(footer, True, (180, 180, 200)),
-                (panel_x + pad, panel_y + panel_h - pad - 16))
+        # Footer: Instructions
+        footer_y = panel_y + panel_h - 30
+        footer_text = "ESC or Space: Close"
+        footer_surf = self.font.render(footer_text, True, TEXT_COLOR)
+        footer_x = panel_x + (panel_w - footer_surf.get_width()) // 2
+        surf.blit(footer_surf, (footer_x, footer_y))
 
 
     
@@ -1314,8 +1659,8 @@ class BattleScene:
             return
 
         tx, ty = self.gs.target_positions[self.gs.target_index]
-        sx = tx * TILE_SIZE - self.cam_x
-        sy = ty * TILE_SIZE - self.cam_y
+        sx = tx * TILE_SIZE - int(self.cam_x)
+        sy = ty * TILE_SIZE - int(self.cam_y)
 
         # only draw if it's on screen
         if sx < -TILE_SIZE or sy < -TILE_SIZE or sx > self.view_w or sy > self.view_h:
@@ -1522,13 +1867,21 @@ class BattleScene:
 
 
     # ---- main loop ----
-    def run(self):
+    def run(self) -> str:
+        """
+        Run the battle scene.
+
+        Returns:
+            "victory" if blue team wins
+            "defeat" if red team wins
+            "quit" if player quits
+        """
         running = True
         while running:
             _dt = self.clock.tick(60)
             for event in pygame.event.get():
                 if event.type == pygame.QUIT:
-                    running = False
+                    return "quit"
                 elif event.type == pygame.VIDEORESIZE:
                     self.window = pygame.display.set_mode(event.size, pygame.RESIZABLE)
                     win_w, win_h = self.window.get_size()
@@ -1612,7 +1965,27 @@ class BattleScene:
                         
                     # Restart (dev)
                     if event.key == pygame.K_r:
-                        self.gs = start_battle(self.map_name)
+                        # Try to load saved profile roster first
+                        try:
+                            from ..engine.saveio import load_profile
+                            profile_units, campaign, _ = load_profile(self.profile)
+
+                            if profile_units:
+                                # Restart with saved roster (preserves progression)
+                                self.gs = start_battle(self.map_name, blue_override_units=profile_units)
+                            else:
+                                # No saved roster, use fresh (new campaign)
+                                self.gs = start_battle(self.map_name)
+                        except:
+                            # Save doesn't exist or error, use fresh roster
+                            self.gs = start_battle(self.map_name)
+
+                        # Clear defeat flag
+                        if hasattr(self, '_defeat_handled'):
+                            delattr(self, '_defeat_handled')
+                        if hasattr(self, '_victory_handled'):
+                            delattr(self, '_victory_handled')
+
                         # reload decor for the map
                         self.map_data = self._load_map_json(self.map_name)
                         self.decor = self.map_data.get("decor", []) or []
@@ -1662,14 +2035,8 @@ class BattleScene:
                         # IMPORTANT: do NOT return; just consume this keypress
                         continue
 
-                    # --- Inspect scrolling ---
+                    # --- Inspect mode - close on any key ---
                     if self.gs.phase == "inspect":
-                        if event.key == pygame.K_UP:
-                            self.inspect_scroll = max(0, self.inspect_scroll - 1)
-                            continue
-                        if event.key == pygame.K_DOWN:
-                            self.inspect_scroll += 1
-                            continue
                         self.close_inspect()
                         continue
 
@@ -1681,6 +2048,12 @@ class BattleScene:
                         if self.gs.phase == "explore":
                             self.toggle_explore()
                             continue
+                        # ESC from normal gameplay - check if in overworld mode (has accomplished)
+                        # If so, return to overworld
+                        if self.gs.phase == "move_select" and not self.gs.winner:
+                            # Let menu ESC handle it; but if we're in top-level move select
+                            # we could offer quit. For now, fall through to normal menu handling.
+                            pass
 
                     # --- Target selection ---
                     if self.gs.phase in ("target_select", "item_target_select", "spell_target_select"):
@@ -1805,10 +2178,37 @@ class BattleScene:
                 if self.gs.preview_pos is None:
                     self.gs.preview_pos = (su.x, su.y)
                     self.gs.cursor = (su.x, su.y)
+
+                # Detect turn change and start cursor animation
+                if su.id != self.prev_unit_id:
+                    # Turn changed - animate cursor from old position to new unit
+                    old_cursor = (self.cursor_anim_x, self.cursor_anim_y) if not self.cursor_animating else self.gs.cursor
+                    self.start_cursor_animation(old_cursor, (su.x, su.y))
+                    self.prev_unit_id = su.id
+
                 if self.gs.preview_pos != self.gs.cursor:
                     self.gs.preview_pos = self.gs.cursor
 
-            self.update_camera_to_cursor()
+            # Handle defeat/victory detection
+            if self.gs.winner == "red" and not hasattr(self, '_defeat_handled'):
+                self._handle_defeat()
+                self._defeat_handled = True
+                # Return defeat after showing message for a moment
+                return "defeat"
+            elif self.gs.winner == "blue" and not hasattr(self, '_victory_handled'):
+                self.gs.message = "PyNing Force wins! Returning to overworld..."
+                self._victory_handled = True
+                # Return victory after showing message for a moment
+                return "victory"
+
+            # Tick smooth animations
+            self.tick_camera_scroll()
+            self.tick_cursor_animation()
+
+            # Update camera to follow cursor (centered on active unit during their turn)
+            su = self.gs.current_unit()
+            center_camera = (su and self.gs.phase == "move_select")
+            self.update_camera_to_cursor(center=center_camera)
 
             # draw on canvas
             self.canvas.fill((25,25,25))
@@ -1818,6 +2218,7 @@ class BattleScene:
             self.draw_effects(self.canvas)
             self.draw_cursor(self.canvas)
             self.draw_target_select(self.canvas)
+            self.draw_current_turn_indicator(self.canvas)
             self.draw_ui_bar(self.canvas)
             self.draw_inspect_panel(self.canvas)
             self.draw_menu(self.canvas)

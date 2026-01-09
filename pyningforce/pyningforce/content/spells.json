@@ -1,19 +1,51 @@
 {
   "heal": {
     "name": "Heal",
+    "family": "heal",
+    "levels": {
+      "1": {
+        "range": 1,
+        "mp_cost": 3,
+        "target": "ally",
+        "fx": "heal1",
+        "effect": { "kind": "heal", "amount": 15 }
+      },
+      "2": {
+        "range": 2,
+        "mp_cost": 5,
+        "target": "ally",
+        "fx": "heal1",
+        "effect": { "kind": "heal", "amount": 20 }
+      }
+    }
+  },
+  "heal2": {
+    "name": "Heal 2",
     "target": "ally",
-    "range": 1,
-    "mp_cost": 3,
+    "range": 2,
+    "mp_cost": 5,
     "fx": "heal1",
-    "effect": { "kind": "heal", "amount": 15 }
+    "effect": { "kind": "heal", "amount": 20 }
   },
   "blaze": {
     "name": "Blaze",
-    "target": "enemy",
-    "range": 2,
-    "mp_cost": 2,
-    "fx": "blaze1",
-    "effect": { "kind": "damage", "amounts": [6, 7, 8] }
+    "family": "blaze",
+    "levels": {
+      "1": {
+        "range": 2,
+        "mp_cost": 2,
+        "target": "enemy",
+        "fx": "blaze1",
+        "effect": { "kind": "damage", "amounts": [6, 7, 8] }
+      },
+      "2": {
+        "range": 2,
+        "mp_cost": 6,
+        "target": "enemy",
+        "fx": "blaze1",
+        "effect": { "kind": "damage", "amounts": [13, 14, 15] }
+      }
+    }
   },
   "blaze2": {
     "name": "Blaze 2",

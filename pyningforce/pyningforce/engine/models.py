@@ -26,7 +26,11 @@ class Unit:
     growth: Dict[str, float] = field(default_factory=dict)
 
     inventory: list[str] = field(default_factory=list)
-    spells: list[str] = field(default_factory=list)
+    spells: list[str] = field(default_factory=list)  # Legacy: backward compatibility
+
+    # Hierarchical spell system
+    spell_families: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    spell_learns: Dict[int, list[Dict[str, Any]]] = field(default_factory=dict)
 
     sprite: str | None = None
     weapon: str | None = None
@@ -66,12 +70,12 @@ class Unit:
 
         if roll("hp"):
             self.max_hp += 1
-            self.hp += 1  # feels good + avoids “leveled but still hurt”
+            # No auto-heal on level-up - stay wounded
             gains["max_hp"] = gains.get("max_hp", 0) + 1
 
         if roll("mp"):
             self.max_mp += 1
-            self.mp += 1
+            # No auto-heal on level-up - stay low on MP
             gains["max_mp"] = gains.get("max_mp", 0) + 1
 
         if roll("attack"):

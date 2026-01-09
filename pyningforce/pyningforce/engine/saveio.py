@@ -162,7 +162,11 @@ def unit_to_dict(u: Unit) -> dict[str, Any]:
         "inventory": list(getattr(u, "inventory", []) or []),
         "spells": list(getattr(u, "spells", []) or []),
 
-        # JSON can’t store sets
+        # Hierarchical spell system
+        "spell_families": dict(getattr(u, "spell_families", {}) or {}),
+        "spell_learns": {str(lvl): learns for lvl, learns in (getattr(u, "spell_learns", {}) or {}).items()},
+
+        # JSON can't store sets
         "move_modes": sorted(list(getattr(u, "move_modes", set()) or [])),
 
         # growth is safe to persist (future level-ups)
@@ -171,6 +175,13 @@ def unit_to_dict(u: Unit) -> dict[str, Any]:
 
 
 def unit_from_dict(d: dict[str, Any]) -> Unit:
+    # Hierarchical spell system - convert string keys to int
+    spell_families = dict(d.get("spell_families", {}) or {})
+    spell_learns_data = d.get("spell_learns", {}) or {}
+    spell_learns = {}
+    for level_str, learns in spell_learns_data.items():
+        spell_learns[int(level_str)] = learns
+
     # Construct Unit directly from saved truth (no roster template)
     u = Unit(
         id=str(d["id"]),
@@ -181,6 +192,8 @@ def unit_from_dict(d: dict[str, Any]) -> Unit:
         weapon=d.get("weapon", None),
         inventory=list(d.get("inventory", []) or []),
         spells=list(d.get("spells", []) or []),
+        spell_families=spell_families,
+        spell_learns=spell_learns,
         x=int(d.get("x", 0)),
         y=int(d.get("y", 0)),
         agility=int(d.get("agility", 1)),
@@ -334,7 +347,14 @@ def load_battle_snapshot(profile: str, save_dir: str = DEFAULT_SAVE_DIR) -> tupl
         payload = json.load(f)
     return gamestate_from_dict(payload)
 
-def save_profile(profile: str, gs: GameState, map_name: str, campaign: Optional[dict] = None, save_dir: str = DEFAULT_SAVE_DIR) -> str:
+def save_profile(
+    profile: str,
+    gs: GameState,
+    map_name: str,
+    campaign: Optional[dict] = None,
+    save_dir: str = DEFAULT_SAVE_DIR,
+    save_snapshot: bool = True
+) -> str:
     _ensure_dir(save_dir)
     path = os.path.join(save_dir, f"{profile}.json")
     tmp = path + ".tmp"
@@ -356,8 +376,11 @@ def save_profile(profile: str, gs: GameState, map_name: str, campaign: Optional[
         "profile": profile,
         "campaign": campaign if campaign is not None else (prev_campaign or {"chapter0_index": 0}),
         "profile_roster": {"units": [unit_to_dict(u) for u in profile_units]},
-        "battle_snapshot": gamestate_to_dict(gs, map_name),
     }
+
+    # Only include battle_snapshot if requested
+    if save_snapshot:
+        payload["battle_snapshot"] = gamestate_to_dict(gs, map_name)
 
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(payload, f, indent=2)
