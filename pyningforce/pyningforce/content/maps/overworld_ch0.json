@@ -1,0 +1,68 @@
+{
+  "w": 12,
+  "h": 8,
+  "tiles": [
+    ["P","P","F","F","P","P","P","P","M","M","M","M"],
+    ["P","F","F","F","P","P","P","M","M","M","M","M"],
+    ["P","P","P","P","P","P","P","P","P","M","M","M"],
+    ["P","P","P","P","P","F","F","F","P","P","P","P"],
+    ["P","P","P","P","F","F","F","F","P","P","P","P"],
+    ["P","P","P","P","P","F","F","P","P","P","P","P"],
+    ["P","P","P","P","P","P","P","P","P","P","P","P"],
+    ["P","P","P","P","P","P","P","P","P","P","P","P"]
+  ],
+  "player_spawn": {"x": 6, "y": 7},
+  "battle_triggers": [
+    {
+      "id": "battle_01",
+      "name": "Training Grounds",
+      "x": 2,
+      "y": 2,
+      "map_file": "map01.json",
+      "marker_color": [255, 200, 100],
+      "prerequisite": null
+    },
+    {
+      "id": "battle_02",
+      "name": "Forest Path",
+      "x": 8,
+      "y": 3,
+      "map_file": "map02.json",
+      "marker_color": [150, 255, 150],
+      "prerequisite": "battle_01"
+    },
+    {
+      "id": "battle_03",
+      "name": "Mountain Pass",
+      "x": 10,
+      "y": 1,
+      "map_file": "map03.json",
+      "marker_color": [200, 150, 255],
+      "prerequisite": "battle_02"
+    }
+  ],
+  "decor": [],
+  "npcs": [
+    {
+      "id": "priest_01",
+      "name": "Priest",
+      "x": 4,
+      "y": 6,
+      "sprite": "priest",
+      "type": "priest",
+      "dialogue": "May I heal your wounds?"
+    },
+    {
+      "id": "red_robin_npc",
+      "name": "Red Robin",
+      "x": 9,
+      "y": 2,
+      "sprite": "red_robin",
+      "prerequisite": "battle_01",
+      "recruitable": true,
+      "roster_name": "Red Robin",
+      "roster_file": "roster0.json",
+      "dialogue": "I heard about your victory! Let me join the Force!"
+    }
+  ]
+}

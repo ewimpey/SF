@@ -1,0 +1,230 @@
+{
+  "version": 1,
+  "profile": "FAT",
+  "campaign": {
+    "chapter0_index": 0,
+    "accomplished": {
+      "battle_01": true
+    },
+    "overworld_position": [
+      9,
+      3
+    ],
+    "recruited": [
+      "red_robin_npc"
+    ],
+    "gold": 55
+  },
+  "profile_roster": {
+    "units": [
+      {
+        "id": "u0011",
+        "team": "blue",
+        "name": "Will",
+        "class_name": "Swd",
+        "sprite": "will",
+        "fx": null,
+        "x": 9,
+        "y": 11,
+        "alive": true,
+        "level": 4,
+        "exp": 42,
+        "hp": 16,
+        "mp": 0,
+        "max_hp": 16,
+        "max_mp": 0,
+        "attack": 11,
+        "defense": 8,
+        "agility": 6,
+        "move": 7,
+        "base_attack": 8,
+        "base_defense": 7,
+        "base_agility": 6,
+        "base_move": 7,
+        "weapon": "wooden_sword",
+        "inventory": [
+          "medical_herb",
+          "medical_herb"
+        ],
+        "spells": [],
+        "spell_families": {},
+        "spell_learns": {},
+        "move_modes": [
+          "ground"
+        ],
+        "growth": {
+          "hp": 0.55,
+          "attack": 0.45,
+          "defense": 0.35
+        }
+      },
+      {
+        "id": "u0012",
+        "team": "blue",
+        "name": "Jeremy",
+        "class_name": "Warrior",
+        "sprite": "jeremy",
+        "fx": "slash",
+        "x": 10,
+        "y": 11,
+        "alive": true,
+        "level": 5,
+        "exp": 29,
+        "hp": 17,
+        "mp": 0,
+        "max_hp": 17,
+        "max_mp": 0,
+        "attack": 14,
+        "defense": 8,
+        "agility": 5,
+        "move": 6,
+        "base_attack": 10,
+        "base_defense": 8,
+        "base_agility": 5,
+        "base_move": 6,
+        "weapon": "short_axe",
+        "inventory": [],
+        "spells": [],
+        "spell_families": {},
+        "spell_learns": {},
+        "move_modes": [
+          "ground"
+        ],
+        "growth": {
+          "hp": 0.55,
+          "attack": 0.45,
+          "defense": 0.35
+        }
+      },
+      {
+        "id": "u0013",
+        "team": "blue",
+        "name": "Steven",
+        "class_name": "Knight",
+        "sprite": "steven",
+        "fx": null,
+        "x": 8,
+        "y": 10,
+        "alive": true,
+        "level": 4,
+        "exp": 99,
+        "hp": 19,
+        "mp": 0,
+        "max_hp": 19,
+        "max_mp": 0,
+        "attack": 9,
+        "defense": 8,
+        "agility": 7,
+        "move": 6,
+        "base_attack": 7,
+        "base_defense": 7,
+        "base_agility": 7,
+        "base_move": 6,
+        "weapon": "spear",
+        "inventory": [],
+        "spells": [],
+        "spell_families": {},
+        "spell_learns": {},
+        "move_modes": [
+          "ground"
+        ],
+        "growth": {
+          "hp": 0.55,
+          "attack": 0.45,
+          "defense": 0.35
+        }
+      },
+      {
+        "id": "u0014",
+        "team": "blue",
+        "name": "Ana",
+        "class_name": "Healer",
+        "sprite": "ana",
+        "fx": null,
+        "x": 11,
+        "y": 10,
+        "alive": true,
+        "level": 1,
+        "exp": 97,
+        "hp": 12,
+        "mp": 18,
+        "max_hp": 12,
+        "max_mp": 18,
+        "attack": 6,
+        "defense": 6,
+        "agility": 6,
+        "move": 5,
+        "base_attack": 5,
+        "base_defense": 6,
+        "base_agility": 6,
+        "base_move": 5,
+        "weapon": "wooden_staff",
+        "inventory": [],
+        "spells": [
+          "heal"
+        ],
+        "spell_families": {
+          "heal": {
+            "unlocked_levels": [
+              1
+            ]
+          }
+        },
+        "spell_learns": {
+          "2": [
+            {
+              "family": "heal",
+              "level": 2
+            }
+          ]
+        },
+        "move_modes": [
+          "ground"
+        ],
+        "growth": {}
+      },
+      {
+        "id": "u0015",
+        "team": "blue",
+        "name": "Red Robin",
+        "class_name": "Birdman",
+        "sprite": "red_robin",
+        "fx": "flame-slash",
+        "x": 9,
+        "y": 10,
+        "alive": true,
+        "level": 4,
+        "exp": 58,
+        "hp": 19,
+        "mp": 10,
+        "max_hp": 19,
+        "max_mp": 10,
+        "attack": 18,
+        "defense": 11,
+        "agility": 7,
+        "move": 7,
+        "base_attack": 14,
+        "base_defense": 10,
+        "base_agility": 7,
+        "base_move": 7,
+        "weapon": "blazing_rod",
+        "inventory": [
+          "medical_herb"
+        ],
+        "spells": [
+          "blaze2"
+        ],
+        "spell_families": {},
+        "spell_learns": {},
+        "move_modes": [
+          "air"
+        ],
+        "growth": {
+          "hp": 0.55,
+          "attack": 0.45,
+          "defense": 0.35
+        }
+      }
+    ]
+  }
+}
