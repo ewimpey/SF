@@ -136,6 +136,8 @@ class OverworldScene:
         self.item_index = 0
         self.selected_char = None  # Unit selected in character list
         self.selected_item = None  # Item key selected
+        self.selected_item_action = None  # Action selected (Use/Equip/Give/Drop)
+        self.equip_weapon_options = []  # List of weapon keys + "None" for equip menu
 
         # Menu items
         self.MAIN_MENU_ITEMS = ["Item", "Magic", "Status", "Search"]  # Search becomes Talk when facing NPC
@@ -525,12 +527,32 @@ class OverworldScene:
                     # Character selected for Status screen
                     self._handle_char_select_for_status()
 
+                elif self.phase == "item_action_select":
+                    # Action selected (Use/Equip/Give/Drop) - now select character
+                    self._handle_item_action_select()
+
+                elif self.phase == "char_select_for_item_action":
+                    # Character selected for item action
+                    self._handle_char_for_item_action()
+
+                elif self.phase == "equip_weapon_select":
+                    # Weapon selected from equip menu
+                    self._handle_equip_weapon_select()
+
                 elif self.phase == "item_menu":
-                    # Item selected from character's inventory
-                    self._handle_item_select()
+                    # Item selected for Use action
+                    self._handle_item_menu_use()
+
+                elif self.phase == "item_menu_give":
+                    # Item selected for Give action
+                    self._handle_item_menu_give()
+
+                elif self.phase == "item_menu_drop":
+                    # Item selected for Drop action
+                    self._handle_item_menu_drop()
 
                 elif self.phase == "item_action":
-                    # Action selected (Use/Give/Drop/Equip)
+                    # Action selected (Use/Give/Drop/Equip) - OLD FLOW, keeping for backwards compat
                     self._handle_item_action()
 
                 elif self.phase == "spell_select":
@@ -548,14 +570,19 @@ class OverworldScene:
                     self.last_move_time = pygame.time.get_ticks()  # Prevent double-step
                 elif self.phase == "menu":
                     self.menu_index = (self.menu_index - 1) % len(self.MAIN_MENU_ITEMS)
-                elif self.phase in ("char_select_item", "char_select_magic", "char_select_status", "give_target"):
+                elif self.phase in ("char_select_item", "char_select_magic", "char_select_status", "give_target", "char_select_for_item_action"):
                     self.char_index = (self.char_index - 1) % max(1, len(self.profile_units))
-                elif self.phase == "item_menu":
+                elif self.phase in ("item_menu", "item_menu_give", "item_menu_drop"):
                     char = self.selected_char
                     if char:
                         inv_len = len(getattr(char, "inventory", []))
                         if inv_len > 0:
                             self.item_index = (self.item_index - 1) % inv_len
+                elif self.phase == "item_action_select":
+                    self.menu_index = (self.menu_index - 1) % 4  # Use/Equip/Give/Drop
+                elif self.phase == "equip_weapon_select":
+                    if self.equip_weapon_options:
+                        self.item_index = (self.item_index - 1) % len(self.equip_weapon_options)
                 elif self.phase == "item_action":
                     self.menu_index = (self.menu_index - 1) % 4  # Use/Give/Drop/Equip
                 elif self.phase == "spell_select":
@@ -571,14 +598,19 @@ class OverworldScene:
                     self.last_move_time = pygame.time.get_ticks()  # Prevent double-step
                 elif self.phase == "menu":
                     self.menu_index = (self.menu_index + 1) % len(self.MAIN_MENU_ITEMS)
-                elif self.phase in ("char_select_item", "char_select_magic", "char_select_status", "give_target"):
+                elif self.phase in ("char_select_item", "char_select_magic", "char_select_status", "give_target", "char_select_for_item_action"):
                     self.char_index = (self.char_index + 1) % max(1, len(self.profile_units))
-                elif self.phase == "item_menu":
+                elif self.phase in ("item_menu", "item_menu_give", "item_menu_drop"):
                     char = self.selected_char
                     if char:
                         inv_len = len(getattr(char, "inventory", []))
                         if inv_len > 0:
                             self.item_index = (self.item_index + 1) % inv_len
+                elif self.phase == "item_action_select":
+                    self.menu_index = (self.menu_index + 1) % 4  # Use/Equip/Give/Drop
+                elif self.phase == "equip_weapon_select":
+                    if self.equip_weapon_options:
+                        self.item_index = (self.item_index + 1) % len(self.equip_weapon_options)
                 elif self.phase == "item_action":
                     self.menu_index = (self.menu_index + 1) % 4  # Use/Give/Drop/Equip
                 elif self.phase == "spell_select":
@@ -718,9 +750,10 @@ class OverworldScene:
         selected = self.MAIN_MENU_ITEMS[self.menu_index]
 
         if selected == "Item":
-            # Open character select for items
-            self.phase = "char_select_item"
-            self.char_index = 0
+            # Open item action menu (Use/Equip/Give/Drop)
+            self.phase = "item_action_select"
+            self.menu_index = 0
+            self.selected_item_action = None
         elif selected == "Magic":
             # Open character select for magic
             self.phase = "char_select_magic"
@@ -839,6 +872,154 @@ class OverworldScene:
         target = self.profile_units[self.char_index]
         self._give_item(target)
         self.phase = "explore"
+
+    def _handle_item_action_select(self):
+        """Handle selection of Use/Equip/Give/Drop action"""
+        actions = ["Use", "Equip", "Give", "Drop"]
+        self.selected_item_action = actions[self.menu_index]
+
+        # Now select character for this action
+        self.phase = "char_select_for_item_action"
+        self.char_index = 0
+
+    def _handle_char_for_item_action(self):
+        """Character selected for item action"""
+        if not self.profile_units:
+            self.phase = "explore"
+            return
+
+        self.selected_char = self.profile_units[self.char_index]
+
+        # Route based on selected action
+        if self.selected_item_action == "Equip":
+            self._show_equip_weapon_menu()
+        elif self.selected_item_action == "Use":
+            self._show_use_item_menu()
+        elif self.selected_item_action == "Give":
+            self._show_give_item_menu()
+        elif self.selected_item_action == "Drop":
+            self._show_drop_item_menu()
+
+    def _show_equip_weapon_menu(self):
+        """Show weapon selection menu for equipping"""
+        from ..engine.items import get_item_profile
+
+        # Get all weapons in character's inventory
+        inventory = getattr(self.selected_char, "inventory", [])
+        weapons = []
+        for item_key in inventory:
+            prof = get_item_profile(item_key)
+            if prof.get("type") == "weapon":
+                weapons.append(item_key)
+
+        # Add "None" option to unequip
+        self.equip_weapon_options = weapons + ["None"]
+
+        if not self.equip_weapon_options or self.equip_weapon_options == ["None"]:
+            self._show_message(f"{self.selected_char.name} has no weapons to equip.")
+            self.previous_phase = "explore"
+            return
+
+        self.phase = "equip_weapon_select"
+        self.item_index = 0
+
+    def _show_use_item_menu(self):
+        """Show item selection menu for using"""
+        inventory = getattr(self.selected_char, "inventory", [])
+        if not inventory:
+            self._show_message(f"{self.selected_char.name} has no items.")
+            self.previous_phase = "explore"
+            return
+
+        self.phase = "item_menu"
+        self.item_index = 0
+
+    def _show_give_item_menu(self):
+        """Show item selection menu for giving"""
+        inventory = getattr(self.selected_char, "inventory", [])
+        if not inventory:
+            self._show_message(f"{self.selected_char.name} has no items to give.")
+            self.previous_phase = "explore"
+            return
+
+        self.phase = "item_menu_give"
+        self.item_index = 0
+
+    def _show_drop_item_menu(self):
+        """Show item selection menu for dropping"""
+        inventory = getattr(self.selected_char, "inventory", [])
+        if not inventory:
+            self._show_message(f"{self.selected_char.name} has no items to drop.")
+            self.previous_phase = "explore"
+            return
+
+        self.phase = "item_menu_drop"
+        self.item_index = 0
+
+    def _handle_equip_weapon_select(self):
+        """Handle weapon selection from equip menu"""
+        if not self.equip_weapon_options:
+            self.phase = "explore"
+            return
+
+        selected = self.equip_weapon_options[self.item_index]
+
+        if selected == "None":
+            # Unequip
+            from ..engine.equipment import unequip_weapon
+            success, msg = unequip_weapon(self.selected_char)
+            self._show_message(msg)
+            self.previous_phase = "explore"
+            self._save_state()
+        else:
+            # Equip weapon
+            from ..engine.equipment import equip_weapon, get_stat_delta
+            delta = get_stat_delta(self.selected_char, selected)
+            success, msg = equip_weapon(self.selected_char, selected)
+
+            # Enhanced message with stat deltas
+            if success and delta:
+                delta_parts = []
+                for stat, change in delta.items():
+                    if change > 0:
+                        delta_parts.append(f"{stat.capitalize()} +{change}")
+                    elif change < 0:
+                        delta_parts.append(f"{stat.capitalize()} {change}")
+                if delta_parts:
+                    msg += f" ({', '.join(delta_parts)})"
+
+            self._show_message(msg)
+            self.previous_phase = "explore"
+            self._save_state()
+
+    def _handle_item_menu_use(self):
+        """Handle item selection for Use action"""
+        inventory = getattr(self.selected_char, "inventory", [])
+        if not inventory:
+            return
+
+        self.selected_item = inventory[self.item_index]
+        self._use_item()
+
+    def _handle_item_menu_give(self):
+        """Handle item selection for Give action"""
+        inventory = getattr(self.selected_char, "inventory", [])
+        if not inventory:
+            return
+
+        self.selected_item = inventory[self.item_index]
+        # Now select target character
+        self.phase = "give_target"
+        self.char_index = 0
+
+    def _handle_item_menu_drop(self):
+        """Handle item selection for Drop action"""
+        inventory = getattr(self.selected_char, "inventory", [])
+        if not inventory:
+            return
+
+        self.selected_item = inventory[self.item_index]
+        self._drop_item()
 
     def _handle_search_or_talk(self):
         """Handle Search or Talk action"""
@@ -1164,9 +1345,13 @@ class OverworldScene:
         # Draw menus (overlay on top of everything)
         if self.phase == "menu":
             self.draw_main_menu(self.canvas)
-        elif self.phase in ("char_select_item", "char_select_magic", "char_select_status", "give_target"):
+        elif self.phase == "item_action_select":
+            self.draw_item_action_select_menu(self.canvas)
+        elif self.phase in ("char_select_item", "char_select_magic", "char_select_status", "give_target", "char_select_for_item_action"):
             self.draw_character_list(self.canvas)
-        elif self.phase == "item_menu":
+        elif self.phase == "equip_weapon_select":
+            self.draw_equip_weapon_menu(self.canvas)
+        elif self.phase in ("item_menu", "item_menu_give", "item_menu_drop"):
             self.draw_item_menu(self.canvas)
         elif self.phase == "item_action":
             self.draw_item_action_menu(self.canvas)
@@ -1379,6 +1564,9 @@ class OverworldScene:
             title = "Select Character - Status"
         elif self.phase == "give_target":
             title = "Give to Whom?"
+        elif self.phase == "char_select_for_item_action":
+            action = self.selected_item_action or "Item"
+            title = f"Select Character - {action}"
         else:
             title = "Select Character"
 
@@ -1498,6 +1686,107 @@ class OverworldScene:
             color = HIGHLIGHT if i == self.menu_index else TEXT_COLOR
             text = self.font_big.render(action, True, color)
             surf.blit(text, (menu_x + 10, y))
+
+    def draw_item_action_select_menu(self, surf):
+        """Draw Use/Equip/Give/Drop action selection menu"""
+        # Small menu in center
+        menu_w = 200
+        menu_h = 4 * 30 + 20
+        menu_x = (self.BASE_W - menu_w) // 2
+        menu_y = (self.BASE_H - menu_h) // 2
+
+        # Background
+        menu_rect = pygame.Rect(menu_x, menu_y, menu_w, menu_h)
+        pygame.draw.rect(surf, UI_BG, menu_rect)
+        pygame.draw.rect(surf, WHITE, menu_rect, 2)
+
+        # Title
+        title_text = self.font_big.render("Item Action", True, HIGHLIGHT)
+        surf.blit(title_text, (menu_x + 10, menu_y - 30))
+
+        actions = ["Use", "Equip", "Give", "Drop"]
+        for i, action in enumerate(actions):
+            y = menu_y + 10 + i * 30
+            color = HIGHLIGHT if i == self.menu_index else TEXT_COLOR
+            text = self.font_big.render(action, True, color)
+            surf.blit(text, (menu_x + 10, y))
+
+    def draw_equip_weapon_menu(self, surf):
+        """Draw weapon selection menu with stat comparison"""
+        if not self.selected_char or not self.equip_weapon_options:
+            return
+
+        from ..engine.items import get_item_profile, get_item_name
+        from ..engine.equipment import get_stat_delta
+
+        # Full-screen menu
+        menu_w = 600
+        menu_h = 500
+        menu_x = (self.BASE_W - menu_w) // 2
+        menu_y = (self.BASE_H - menu_h) // 2
+
+        # Background
+        menu_rect = pygame.Rect(menu_x, menu_y, menu_w, menu_h)
+        pygame.draw.rect(surf, UI_BG, menu_rect)
+        pygame.draw.rect(surf, WHITE, menu_rect, 2)
+
+        # Title
+        title_text = self.font_big.render(f"{self.selected_char.name} - Equip Weapon", True, HIGHLIGHT)
+        surf.blit(title_text, (menu_x + 20, menu_y + 10))
+
+        # Current weapon display
+        current_weapon = getattr(self.selected_char, "equipped_weapon", None)
+        if current_weapon:
+            current_name = get_item_name(current_weapon)
+            current_text = self.font.render(f"Current: {current_name}", True, TEXT_COLOR)
+            surf.blit(current_text, (menu_x + 20, menu_y + 40))
+
+        # Weapon list with stat preview
+        y_offset = menu_y + 70
+        for i, weapon_key in enumerate(self.equip_weapon_options):
+            is_selected = (i == self.item_index)
+            is_equipped = (weapon_key == current_weapon)
+
+            # Weapon name
+            if weapon_key == "None":
+                display_name = "None (Unequip)"
+                color = HIGHLIGHT if is_selected else TEXT_COLOR
+            else:
+                prof = get_item_profile(weapon_key)
+                display_name = prof.get("name", weapon_key)
+
+                # Add [E] marker if equipped
+                if is_equipped:
+                    display_name = f"[E] {display_name}"
+
+                color = HIGHLIGHT if is_selected else TEXT_COLOR
+
+            weapon_text = self.font_big.render(display_name, True, color)
+            surf.blit(weapon_text, (menu_x + 40, y_offset))
+
+            # Show stat delta for selected weapon
+            if is_selected:
+                # Calculate stat delta
+                delta = get_stat_delta(self.selected_char, weapon_key if weapon_key != "None" else None)
+
+                # Display stat deltas to the right
+                delta_x = menu_x + 300
+                delta_y = y_offset
+                for stat in ["attack", "defense", "agility", "move"]:
+                    change = delta.get(stat, 0)
+                    if change != 0:
+                        if change > 0:
+                            delta_text = f"{stat.capitalize()}: +{change}"
+                            delta_color = (100, 255, 100)  # Green
+                        else:
+                            delta_text = f"{stat.capitalize()}: {change}"
+                            delta_color = (255, 100, 100)  # Red
+
+                        text = self.font.render(delta_text, True, delta_color)
+                        surf.blit(text, (delta_x, delta_y))
+                        delta_y += 20
+
+            y_offset += 35
 
     def draw_spell_menu(self, surf):
         """Draw spell selection menu for selected character"""
