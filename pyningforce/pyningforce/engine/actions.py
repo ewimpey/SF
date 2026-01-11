@@ -118,8 +118,10 @@ def compute_attack_area(gs: GameState, unit) -> List[Tuple[int,int]]:
 
 def _attack_targets_from_pos(gs: GameState, unit, x: int, y: int):
     """Like compute_attack_range, but evaluates from an arbitrary (x,y) without mutating the unit."""
-    prof = get_weapon_profile(getattr(unit, "weapon", None))
-    allowed = set(prof.get("dists", [1]))
+    # Use equipped weapon from unified item system
+    weapon_key = getattr(unit, "equipped_weapon", None)
+    prof = get_item_profile(weapon_key) if weapon_key else {}
+    allowed = set(prof.get("dists", [1]))  # Default to melee range 1
     if not allowed:
         return []
     max_d = max(allowed)

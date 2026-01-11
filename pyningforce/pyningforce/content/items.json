@@ -37,7 +37,7 @@
     "name": "Skeleton Club",
     "type": "weapon",
     "weapon_type": "sword",
-    "allowed_classes": ["Swd", "Warrior"],
+    "allowed_classes": ["Swd", "Warrior", "Monster"],
     "dists": [1],
     "bonuses": {"attack": 4, "defense": 0, "agility": 0, "move": 0},
     "fx": null,
