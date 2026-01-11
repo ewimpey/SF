@@ -59,6 +59,9 @@ class GameState:
 
     spell_key: Optional[str] = None
     spell_index: int = 0
+    spell_family: Optional[str] = None  # Selected family for hierarchical menu
+    spell_level: int = 1                 # Selected level within family
+    spell_level_index: int = 0           # Cursor for level selection menu
 
 
     target_positions: List[Tuple[int,int]] = field(default_factory=list)

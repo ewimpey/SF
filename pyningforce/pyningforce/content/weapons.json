@@ -27,6 +27,7 @@
   "spear": {
     "name": "Spear",
     "dists": [1, 2],
+    "fx": "spear",
     "bonuses": { "attack": 2, "defense": 0, "agility": 0, "move": 0 }
   },
   "wooden_bow": {

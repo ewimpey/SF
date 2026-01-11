@@ -171,6 +171,10 @@ def unit_to_dict(u: Unit) -> dict[str, Any]:
 
         # growth is safe to persist (future level-ups)
         "growth": dict(getattr(u, "growth", {}) or {}),
+
+        # Buff/debuff system and status effects
+        "stat_modifiers": dict(getattr(u, "stat_modifiers", {}) or {}),
+        "status_effects": list(getattr(u, "status_effects", []) or []),
     }
 
 
@@ -220,6 +224,11 @@ def unit_from_dict(d: dict[str, Any]) -> Unit:
     u.base_move = int(d.get("base_move", u.move))
 
     u.alive = bool(d.get("alive", True))
+
+    # Restore buff/debuff modifiers and status effects
+    u.stat_modifiers = dict(d.get("stat_modifiers", {}) or {})
+    u.status_effects = list(d.get("status_effects", []) or [])
+
     return u
 
 
@@ -404,9 +413,19 @@ def load_profile(profile: str, save_dir: str = DEFAULT_SAVE_DIR) -> tuple[list[U
     units_raw = pr.get("units") or []
     profile_units = [unit_from_dict(u) for u in units_raw]
 
-    snap = payload.get("battle_snapshot")
-    if snap:
-        map_name, gs = gamestate_from_dict(snap)
-        return profile_units, campaign, (map_name, gs)
+    # Sanitize units saved during battle:
+    # Heal all units, clear battle-specific state, reset positions to overworld-safe values
+    for u in profile_units:
+        # Full heal
+        u.hp = u.max_hp
+        u.mp = u.max_mp
+        # Clear battle effects
+        u.stat_modifiers = {}
+        u.status_effects = []
+        # Reset position to safe overworld value (will be overridden by overworld placement)
+        u.x = 0
+        u.y = 0
 
+    # Ignore battle_snapshot - always start from overworld
+    # This prevents crashes from mid-battle saves and provides consistent UX
     return profile_units, campaign, None

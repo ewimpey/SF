@@ -54,5 +54,186 @@
     "mp_cost": 6,
     "fx": "blaze1",
     "effect": { "kind": "damage", "amounts": [13, 14, 15] }
+  },
+  "freeze": {
+    "name": "Freeze",
+    "family": "freeze",
+    "levels": {
+      "1": {
+        "range": 2,
+        "mp_cost": 3,
+        "target": "enemy",
+        "fx": "freeze",
+        "effect": { "kind": "damage", "amounts": [7, 8, 9] }
+      },
+      "2": {
+        "range": 2,
+        "mp_cost": 7,
+        "target": "enemy",
+        "fx": "freeze",
+        "effect": { "kind": "damage", 
+                    "amounts": [15, 16, 17],
+                    "aoe_pattern": "plus" }
+      },
+      "3": {
+        "range": 2,
+        "mp_cost": 12,
+        "target": "enemy",
+        "fx": "freeze",
+        "effect": { "kind": "damage", 
+                    "amounts": [25, 26, 27, 28],
+                    "aoe_pattern": "plus" }
+      }
+    }
+  },
+  "aura": {
+    "name": "Aura",
+    "family": "aura",
+    "levels": {
+      "1": {
+        "range": 1,
+        "mp_cost": 6,
+        "target": "ally",
+        "fx": "heal1",
+        "effect": {
+          "kind": "heal",
+          "amount": 10,
+          "aoe_pattern": "plus"
+        }
+      },
+      "2": {
+        "range": 2,
+        "mp_cost": 12,
+        "target": "ally",
+        "fx": "heal1",
+        "effect": {
+          "kind": "heal",
+          "amount": 15,
+          "aoe_pattern": "diamond"
+        }
+      }
+    }
+  },
+  "boost": {
+    "name": "Boost",
+    "family": "boost",
+    "levels": {
+      "1": {
+        "range": 1,
+        "mp_cost": 5,
+        "target": "ally",
+        "fx": "heal1",
+        "effect": {
+          "kind": "stat_buff",
+          "stat": "attack",
+          "amount": 3,
+          "duration": 3,
+          "aoe_pattern": "single"
+        }
+      },
+      "2": {
+        "range": 2,
+        "mp_cost": 10,
+        "target": "ally",
+        "fx": "heal1",
+        "effect": {
+          "kind": "stat_buff",
+          "stat": "attack",
+          "amount": 5,
+          "duration": 3,
+          "aoe_pattern": "plus"
+        }
+      }
+    }
+  },
+  "slow": {
+    "name": "Slow",
+    "family": "slow",
+    "levels": {
+      "1": {
+        "range": 2,
+        "mp_cost": 4,
+        "target": "enemy",
+        "fx": "poison",
+        "effect": {
+          "kind": "stat_debuff",
+          "stat": "agility",
+          "amount": 3,
+          "duration": 3,
+          "aoe_pattern": "single"
+        }
+      }
+    }
+  },
+  "poison": {
+    "name": "Poison",
+    "family": "poison",
+    "levels": {
+      "1": {
+        "range": 2,
+        "mp_cost": 3,
+        "target": "enemy",
+        "fx": "poison",
+        "effect": {
+          "kind": "status_apply",
+          "status": "poison",
+          "damage_per_turn": 3,
+          "duration": 5,
+          "aoe_pattern": "single"
+        }
+      }
+    }
+  },
+  "sleep": {
+    "name": "Sleep",
+    "family": "sleep",
+    "levels": {
+      "1": {
+        "range": 2,
+        "mp_cost": 5,
+        "target": "enemy",
+        "fx": "poison",
+        "effect": {
+          "kind": "status_apply",
+          "status": "sleep",
+          "duration": 2,
+          "aoe_pattern": "single"
+        }
+      }
+    }
+  },
+  "dispel": {
+    "name": "Dispel",
+    "family": "dispel",
+    "levels": {
+      "1": {
+        "range": 3,
+        "mp_cost": 4,
+        "target": "enemy",
+        "fx": "poison",
+        "effect": {
+          "kind": "status_apply",
+          "status": "dispel",
+          "duration": 3,
+          "aoe_pattern": "single"
+        }
+      }
+    }
+  },
+  "detox": {
+    "name": "Detox",
+    "family": "detox",
+    "levels": {
+      "1": {
+        "range": 1,
+        "mp_cost": 3,
+        "target": "ally",
+        "fx": "heal1",
+        "effect": {
+          "kind": "status_remove",
+          "aoe_pattern": "single"
+        }
+      }
+    }
   }
 }
