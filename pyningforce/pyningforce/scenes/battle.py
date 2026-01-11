@@ -1588,7 +1588,7 @@ class BattleScene:
             surf.blit(text, (panel_x + 28, y))
 
     def draw_item_menu(self, surf):
-        if self.gs.phase != "item_select":
+        if self.gs.phase not in ("item_select", "item_select_give", "item_select_drop"):
             return
 
         panel_w = 260
@@ -1604,9 +1604,18 @@ class BattleScene:
 
         # Header
         pygame.draw.rect(surf, (55, 55, 65), (panel_x, panel_y, panel_w, 28))
-        header = "Use which item?"
+
+        # Determine action from phase
+        if self.gs.phase == "item_select_give":
+            action = "Give"
+        elif self.gs.phase == "item_select_drop":
+            action = "Drop"
+        else:
+            action = "Use"
+
+        header = f"{action} which item?"
         if u:
-            header = f"{u.name}: Use which item?"
+            header = f"{u.name}: {action} which item?"
         header_text = self.font_big.render(header, True, WHITE)
         surf.blit(header_text, (panel_x + 10, panel_y + 4))
 

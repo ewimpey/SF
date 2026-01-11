@@ -740,7 +740,7 @@ def item_select_give_confirm(gs: GameState):
     for dx, dy in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
         nx, ny = su.x + dx, su.y + dy
         ally = gs.unit_at(nx, ny)
-        if ally and ally.team == su.team and ally.uid != su.uid and ally.alive:
+        if ally and ally.team == su.team and ally.id != su.id and ally.alive:
             adjacent_allies.append((nx, ny))
 
     if not adjacent_allies:

@@ -186,6 +186,18 @@ def unit_from_dict(d: dict[str, Any]) -> Unit:
     for level_str, learns in spell_learns_data.items():
         spell_learns[int(level_str)] = learns
 
+    # Migrate old save files: move weapon field to inventory if present
+    inventory = list(d.get("inventory", []) or [])
+    old_weapon = d.get("weapon")
+    equipped_weapon = d.get("equipped_weapon")
+
+    # If old save has weapon field but not equipped_weapon, migrate it
+    if old_weapon and not equipped_weapon:
+        # Add old weapon to inventory if not already there
+        if old_weapon not in inventory:
+            inventory.insert(0, old_weapon)
+        equipped_weapon = old_weapon
+
     # Construct Unit directly from saved truth (no roster template)
     u = Unit(
         id=str(d["id"]),
@@ -193,8 +205,8 @@ def unit_from_dict(d: dict[str, Any]) -> Unit:
         name=str(d.get("name", "Unit")),
         class_name=str(d.get("class_name", "")),
         sprite=d.get("sprite", None),
-        weapon=d.get("weapon", None),
-        inventory=list(d.get("inventory", []) or []),
+        equipped_weapon=equipped_weapon,
+        inventory=inventory,
         spells=list(d.get("spells", []) or []),
         spell_families=spell_families,
         spell_learns=spell_learns,
