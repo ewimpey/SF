@@ -1,15 +1,15 @@
 {
   "version": 1,
-  "profile": "dev",
+  "profile": "testingjake",
   "campaign": {
     "chapter0_index": 0,
     "accomplished": {},
     "overworld_position": [
       2,
-      2
+      4
     ],
     "recruited": [],
-    "gold": 100
+    "gold": 80
   },
   "profile_roster": {
     "units": [
@@ -20,15 +20,15 @@
         "class_name": "Swd",
         "sprite": "will",
         "fx": null,
-        "x": 2,
-        "y": 2,
+        "x": 0,
+        "y": 0,
         "alive": true,
         "level": 1,
-        "exp": 0,
+        "exp": 28,
         "hp": 15,
-        "mp": 0,
+        "mp": 50,
         "max_hp": 15,
-        "max_mp": 0,
+        "max_mp": 50,
         "attack": 11,
         "defense": 7,
         "agility": 6,
@@ -42,8 +42,24 @@
           "medical_herb",
           "medical_herb"
         ],
-        "spells": [],
-        "spell_families": {},
+        "spells": [
+          "boost",
+          "boost2",
+          "slow"
+        ],
+        "spell_families": {
+          "boost": {
+            "unlocked_levels": [
+              1,
+              2
+            ]
+          },
+          "slow": {
+            "unlocked_levels": [
+              1
+            ]
+          }
+        },
         "spell_learns": {},
         "move_modes": [
           "ground"
@@ -52,7 +68,9 @@
           "hp": 0.55,
           "attack": 0.45,
           "defense": 0.35
-        }
+        },
+        "stat_modifiers": {},
+        "status_effects": []
       },
       {
         "id": "u0008",
@@ -61,15 +79,15 @@
         "class_name": "Warrior",
         "sprite": "jeremy",
         "fx": "slash",
-        "x": 1,
-        "y": 3,
-        "alive": true,
-        "level": 1,
-        "exp": 0,
-        "hp": 14,
-        "mp": 0,
-        "max_hp": 15,
-        "max_mp": 0,
+        "x": 0,
+        "y": 0,
+        "alive": false,
+        "level": 3,
+        "exp": 22,
+        "hp": 16,
+        "mp": 50,
+        "max_hp": 16,
+        "max_mp": 50,
         "attack": 13,
         "defense": 8,
         "agility": 5,
@@ -80,8 +98,34 @@
         "base_move": 6,
         "weapon": "short_axe",
         "inventory": [],
-        "spells": [],
-        "spell_families": {},
+        "spells": [
+          "blaze",
+          "blaze2",
+          "freeze",
+          "freeze2",
+          "freeze3",
+          "aura"
+        ],
+        "spell_families": {
+          "blaze": {
+            "unlocked_levels": [
+              1,
+              2
+            ]
+          },
+          "freeze": {
+            "unlocked_levels": [
+              1,
+              2,
+              3
+            ]
+          },
+          "aura": {
+            "unlocked_levels": [
+              1
+            ]
+          }
+        },
         "spell_learns": {},
         "move_modes": [
           "ground"
@@ -90,7 +134,9 @@
           "hp": 0.55,
           "attack": 0.45,
           "defense": 0.35
-        }
+        },
+        "stat_modifiers": {},
+        "status_effects": []
       },
       {
         "id": "u0009",
@@ -101,13 +147,13 @@
         "fx": null,
         "x": 0,
         "y": 0,
-        "alive": true,
+        "alive": false,
         "level": 1,
-        "exp": 0,
+        "exp": 6,
         "hp": 18,
-        "mp": 0,
+        "mp": 50,
         "max_hp": 18,
-        "max_mp": 0,
+        "max_mp": 50,
         "attack": 9,
         "defense": 7,
         "agility": 7,
@@ -118,8 +164,34 @@
         "base_move": 6,
         "weapon": "spear",
         "inventory": [],
-        "spells": [],
-        "spell_families": {},
+        "spells": [
+          "poison",
+          "sleep",
+          "dispel",
+          "detox"
+        ],
+        "spell_families": {
+          "poison": {
+            "unlocked_levels": [
+              1
+            ]
+          },
+          "sleep": {
+            "unlocked_levels": [
+              1
+            ]
+          },
+          "dispel": {
+            "unlocked_levels": [
+              1
+            ]
+          },
+          "detox": {
+            "unlocked_levels": [
+              1
+            ]
+          }
+        },
         "spell_learns": {},
         "move_modes": [
           "ground"
@@ -128,7 +200,9 @@
           "hp": 0.55,
           "attack": 0.45,
           "defense": 0.35
-        }
+        },
+        "stat_modifiers": {},
+        "status_effects": []
       },
       {
         "id": "u0010",
@@ -138,10 +212,10 @@
         "sprite": "ana",
         "fx": null,
         "x": 0,
-        "y": 1,
+        "y": 0,
         "alive": true,
         "level": 1,
-        "exp": 0,
+        "exp": 1,
         "hp": 12,
         "mp": 18,
         "max_hp": 12,
@@ -157,12 +231,14 @@
         "weapon": "wooden_staff",
         "inventory": [],
         "spells": [
-          "heal"
+          "heal",
+          "heal2"
         ],
         "spell_families": {
           "heal": {
             "unlocked_levels": [
-              1
+              1,
+              2
             ]
           }
         },
@@ -177,7 +253,49 @@
         "move_modes": [
           "ground"
         ],
-        "growth": {}
+        "growth": {},
+        "stat_modifiers": {},
+        "status_effects": []
+      },
+      {
+        "id": "u0011",
+        "team": "blue",
+        "name": "Jake",
+        "class_name": "Archer",
+        "sprite": "jake",
+        "fx": "arrow",
+        "x": 0,
+        "y": 0,
+        "alive": true,
+        "level": 1,
+        "exp": 20,
+        "hp": 13,
+        "mp": 0,
+        "max_hp": 13,
+        "max_mp": 0,
+        "attack": 8,
+        "defense": 5,
+        "agility": 7,
+        "move": 6,
+        "base_attack": 6,
+        "base_defense": 5,
+        "base_agility": 7,
+        "base_move": 6,
+        "weapon": "wooden_bow",
+        "inventory": [],
+        "spells": [],
+        "spell_families": {},
+        "spell_learns": {},
+        "move_modes": [
+          "ground"
+        ],
+        "growth": {
+          "hp": 0.55,
+          "attack": 0.45,
+          "defense": 0.35
+        },
+        "stat_modifiers": {},
+        "status_effects": []
       }
     ]
   }

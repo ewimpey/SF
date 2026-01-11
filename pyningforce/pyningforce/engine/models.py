@@ -1,6 +1,6 @@
 # engine/models.py
 from dataclasses import dataclass, field
-from typing import Tuple, Set, Dict, Any
+from typing import Tuple, Set, Dict, Any, List
 import hashlib
 import random
 
@@ -38,8 +38,42 @@ class Unit:
 
     alive: bool = True
 
+    # Temporary stat modifiers (buff/debuff system)
+    stat_modifiers: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
+    # Structure: {
+    #   "attack": [{"amount": 3, "turns_left": 2, "source": "boost"}],
+    #   "defense": [{"amount": -2, "turns_left": 1, "source": "slow"}]
+    # }
+
+    # Active status effects
+    status_effects: List[Dict[str, Any]] = field(default_factory=list)
+    # Structure: [
+    #   {"type": "poison", "damage": 2, "turns_left": 5},
+    #   {"type": "sleep", "turns_left": 2}
+    # ]
+
     def pos(self) -> Tuple[int,int]:
         return (self.x, self.y)
+
+    def get_effective_stat(self, stat: str) -> int:
+        """Get stat value including temporary modifiers."""
+        base = getattr(self, stat, 0)
+        if stat not in self.stat_modifiers:
+            return base
+        total_modifier = sum(mod["amount"] for mod in self.stat_modifiers[stat])
+        return max(0, base + total_modifier)
+
+    def has_status(self, status_type: str) -> bool:
+        """Check if unit has a specific status effect."""
+        return any(s["type"] == status_type for s in self.status_effects)
+
+    def is_incapacitated(self) -> bool:
+        """Check if unit cannot act (sleep/stun)."""
+        return self.has_status("sleep") or self.has_status("stun")
+
+    def can_cast_spells(self) -> bool:
+        """Check if unit can cast spells (not dispelled)."""
+        return not self.has_status("dispel")
 
     # ---- EXP / LEVELING (v1) ----
 

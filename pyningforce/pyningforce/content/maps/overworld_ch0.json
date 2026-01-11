@@ -53,15 +53,15 @@
       "dialogue": "May I heal your wounds?"
     },
     {
-      "id": "red_robin_npc",
-      "name": "Red Robin",
+      "id": "jake_npc",
+      "name": "Jake",
       "x": 9,
       "y": 2,
-      "sprite": "red_robin",
+      "sprite": "jake",
       "prerequisite": "battle_01",
       "recruitable": true,
-      "roster_name": "Red Robin",
-      "roster_file": "roster0.json",
+      "roster_name": "Jake",
+      "roster_file": "roster.json",
       "dialogue": "I heard about your victory! Let me join the Force!"
     }
   ]

@@ -135,10 +135,17 @@ def _attack_targets_from_pos(gs: GameState, unit, x: int, y: int):
                 tiles.append((tx, ty))
     return tiles
 
-def compute_spell_targets(gs: GameState, caster, spell_key: str):
-    prof = get_spell_profile(spell_key)
-    rng = prof.get("range", 1)
-    target_rule = prof.get("target", "enemy")  # "ally" or "enemy"
+def compute_spell_targets(gs: GameState, spell_family: str, spell_level: int = 1):
+    """Get valid targets for a spell based on range and target type."""
+    from .magic import get_spell_level_profile
+
+    caster = gs.current_unit()
+    if not caster:
+        return []
+
+    prof = get_spell_level_profile(spell_family, spell_level)
+    target_rule = prof.get("target", "enemy")
+    rng = int(prof.get("range", 1) or 1)
 
     cx, cy = caster.x, caster.y
     out = []
@@ -154,12 +161,18 @@ def compute_spell_targets(gs: GameState, caster, spell_key: str):
     out.sort(key=lambda p: (p[1], p[0]))
     return out
 
-def compute_spell_area(gs: GameState, caster, spell_key: str) -> list[tuple[int,int]]:
+def compute_spell_area(gs: GameState, spell_family: str, spell_level: int = 1) -> list[tuple[int,int]]:
     """
     Return all tiles in spell range (Manhattan diamond), regardless of occupancy.
     Used for range highlighting (like attack_area).
     """
-    prof = get_spell_profile(spell_key)
+    from .magic import get_spell_level_profile
+
+    caster = gs.current_unit()
+    if not caster:
+        return []
+
+    prof = get_spell_level_profile(spell_family, spell_level)
     rng = int(prof.get("range", 1) or 1)
 
     cx, cy = caster.x, caster.y
@@ -176,6 +189,74 @@ def compute_spell_area(gs: GameState, caster, spell_key: str) -> list[tuple[int,
             area.append((tx, ty))
 
     return area
+
+
+def get_aoe_pattern(pattern_type: str, center: tuple[int, int]) -> list[tuple[int, int]]:
+    """
+    Generate AoE tile patterns.
+
+    Patterns:
+    - "single": Just the center tile
+    - "plus": Center + 4 adjacent tiles (5 total)
+    - "diamond": Center + Manhattan distance ≤ 2 (13 total)
+    """
+    cx, cy = center
+
+    if pattern_type == "single":
+        return [(cx, cy)]
+
+    elif pattern_type == "plus":
+        return [
+            (cx, cy),           # center
+            (cx-1, cy),         # left
+            (cx+1, cy),         # right
+            (cx, cy-1),         # up
+            (cx, cy+1)          # down
+        ]
+
+    elif pattern_type == "diamond":
+        tiles = []
+        for dx in range(-2, 3):
+            for dy in range(-2, 3):
+                if abs(dx) + abs(dy) <= 2:
+                    tiles.append((cx + dx, cy + dy))
+        return tiles
+
+    return [(cx, cy)]  # fallback
+
+
+def get_aoe_targets(gs: GameState, pattern_type: str, center_unit_pos: tuple[int, int], target_team: str) -> list:
+    """
+    Get all units affected by AoE pattern.
+
+    Args:
+        gs: Game state
+        pattern_type: "single", "plus", or "diamond"
+        center_unit_pos: Position of the targeted unit (pattern center)
+        target_team: "ally" or "enemy" filter
+
+    Returns:
+        List of Unit objects within the AoE pattern
+    """
+    pattern_tiles = get_aoe_pattern(pattern_type, center_unit_pos)
+    affected_units = []
+
+    for tile in pattern_tiles:
+        unit = gs.unit_at(tile[0], tile[1])
+        if not unit:
+            continue
+
+        # Filter by target type
+        caster = gs.current_unit()
+        if not caster:
+            continue
+
+        if target_team == "ally" and unit.team == caster.team:
+            affected_units.append(unit)
+        elif target_team == "enemy" and unit.team != caster.team:
+            affected_units.append(unit)
+
+    return affected_units
 
 
 def reachable_tiles_blocked(grid, unit, start, blocked: set[tuple[int,int]]):
@@ -210,16 +291,150 @@ def reachable_tiles_blocked(grid, unit, start, blocked: set[tuple[int,int]]):
 
 def ai_plan_turn(gs: GameState):
     """
-    Return (dest_xy, target_positions) for the current unit (red).
-    Does not mutate game state (except reads).
+    AI planning for enemy units. Returns dict with action type and details.
+    Returns: {"action": "attack"|"spell"|"move", ...details...}
     """
+    from .magic import get_available_families, get_unlocked_levels, get_spell_level_profile
+    # Use local manhattan function (defined at line 12)
+
     su = gs.current_unit()
     if not su or gs.winner or su.team != "red":
-        return None
+        return {"action": "none"}
 
+    # === PHASE 1: Check for healing needs ===
+    families = get_available_families(su)
+
+    # Check if unit can heal
+    if "heal" in families:
+        levels = get_unlocked_levels(su, "heal")
+        if levels:
+            level = max(levels)
+            prof = get_spell_level_profile("heal", level)
+            mp_cost = prof.get("mp_cost", 0)
+            spell_range = int(prof.get("range", 1) or 1)
+
+            if su.mp >= mp_cost:
+                # Build list of all allies who need healing (including self)
+                allies = gs.team_units(su.team)
+                heal_candidates = []
+
+                for ally in allies:
+                    hp_missing = ally.max_hp - ally.hp
+                    if hp_missing <= 0:
+                        continue  # Full HP, skip
+
+                    # Check if in range
+                    if manhattan((su.x, su.y), (ally.x, ally.y)) > spell_range:
+                        continue
+
+                    # Calculate damage threshold: at least 50% HP lost OR at least 15 HP lost (whichever is less)
+                    threshold = min(ally.max_hp * 0.5, 15)
+
+                    if hp_missing >= threshold:
+                        # Priority score: higher level = higher priority, more HP missing = higher priority
+                        priority = ally.level * 10 + hp_missing
+                        heal_candidates.append({
+                            "unit": ally,
+                            "priority": priority,
+                            "hp_missing": hp_missing
+                        })
+
+                # Sort by priority (highest first)
+                if heal_candidates:
+                    heal_candidates.sort(key=lambda c: c["priority"], reverse=True)
+                    best_target = heal_candidates[0]["unit"]
+
+                    return {
+                        "action": "spell",
+                        "spell_family": "heal",
+                        "spell_level": level,
+                        "target_id": best_target.id,
+                        "move_to": None
+                    }
+
+    # === PHASE 2: Check for damage spells (with movement) ===
+    damage_families = [f for f in families if f in ["blaze", "freeze"]]
+
+    if damage_families:
+        enemies = gs.team_units("blue")  # AI is red team
+
+        # Calculate reachable positions for potential spell casting
+        blocked = {(u.x, u.y) for u in gs.living() if u.id != su.id}
+        reach = reachable_tiles_blocked(gs.grid, su, su.pos(), blocked)
+        occupied = {(u.x, u.y) for u in gs.living() if u.id != su.id}
+        candidates = [pos for pos in reach.keys() if pos not in occupied]
+        if su.pos() not in candidates:
+            candidates.append(su.pos())
+
+        for family in damage_families:
+            levels = get_unlocked_levels(su, family)
+            if not levels:
+                continue
+
+            # Use highest level we can afford
+            for level in sorted(levels, reverse=True):
+                prof = get_spell_level_profile(family, level)
+                mp_cost = prof.get("mp_cost", 0)
+                spell_range = int(prof.get("range", 1) or 1)
+
+                # Debug logging
+                print(f"[AI DEBUG] {su.name} @ ({su.x},{su.y}) considering {family} L{level}")
+                print(f"  MP: {su.mp}/{su.max_mp}, Cost: {mp_cost}, Range: {spell_range}")
+
+                if su.mp < mp_cost:
+                    print(f"  SKIP: Insufficient MP")
+                    continue
+
+                # Find best position to cast spell from
+                best_spell_plan = None
+                best_target_hp = float('inf')
+
+                for (px, py) in candidates:
+                    # Find enemies in range from this position
+                    targets_from_here = [
+                        e for e in enemies
+                        if manhattan((px, py), (e.x, e.y)) <= spell_range
+                    ]
+
+                    if targets_from_here:
+                        # Pick lowest HP target from this position
+                        target = min(targets_from_here, key=lambda e: e.hp)
+
+                        # Prefer positions where we can target lowest HP enemy
+                        if target.hp < best_target_hp:
+                            best_target_hp = target.hp
+                            best_spell_plan = {
+                                "move_to": (px, py) if (px, py) != su.pos() else None,
+                                "target": target,
+                                "num_targets": len(targets_from_here)
+                            }
+
+                if best_spell_plan:
+                    target = best_spell_plan["target"]
+                    move_pos = best_spell_plan["move_to"]
+
+                    print(f"  FOUND SPELL TARGET: {target.name} @ ({target.x},{target.y}), HP={target.hp}")
+                    if move_pos:
+                        dist_to_move = manhattan((su.x, su.y), move_pos)
+                        print(f"  Will move to {move_pos} (distance: {dist_to_move}, move range: {su.move}) to cast")
+                        print(f"  Target distance from cast position: {manhattan(move_pos, (target.x, target.y))}")
+                    else:
+                        print(f"  Casting from current position")
+                        print(f"  Target distance: {manhattan((su.x, su.y), (target.x, target.y))}")
+
+                    return {
+                        "action": "spell",
+                        "spell_family": family,
+                        "spell_level": level,
+                        "target_id": target.id,
+                        "move_to": move_pos
+                    }
+                else:
+                    print(f"  No positions found to cast {family} L{level}")
+
+    # === PHASE 3: Fallback to melee attack ===
     blocked = {(u.x, u.y) for u in gs.living() if u.id != su.id}
     reach = reachable_tiles_blocked(gs.grid, su, su.pos(), blocked)
-
 
     occupied = {(u.x, u.y) for u in gs.living() if u.id != su.id}
     candidates = [pos for pos in reach.keys() if pos not in occupied]
@@ -228,7 +443,7 @@ def ai_plan_turn(gs: GameState):
 
     enemies = [u for u in gs.living() if u.team != su.team]
     if not enemies:
-        return (su.pos(), [])
+        return {"action": "none"}
 
     def dist_to_nearest_enemy(px: int, py: int) -> int:
         return min(abs(px - e.x) + abs(py - e.y) for e in enemies)
@@ -237,12 +452,12 @@ def ai_plan_turn(gs: GameState):
     for (x, y) in sorted(candidates):
         targets = _attack_targets_from_pos(gs, su, x, y)
         if targets:
-            return ((x, y), targets)
+            return {"action": "attack", "move_to": (x, y), "targets": targets}
 
     # Otherwise, move toward nearest enemy
     best = min(candidates, key=lambda p: (dist_to_nearest_enemy(p[0], p[1]), p[1], p[0]))
     targets = _attack_targets_from_pos(gs, su, best[0], best[1])
-    return (best, targets)
+    return {"action": "move", "move_to": best, "targets": targets}
 
 
 def do_move_or_open_menu(gs: GameState):
@@ -308,6 +523,11 @@ def menu_confirm(gs: GameState):
         return
 
     elif choice == "Magic":
+        # Check if unit is dispelled
+        if not su.can_cast_spells():
+            gs.message = f"{su.name} is dispelled and cannot cast!"
+            return
+
         spells = getattr(su, "spells", []) or []
         if not spells:
             gs.message = "No spells."
@@ -443,48 +663,195 @@ def apply_item_effect(gs: GameState, user, target, item_key: str) -> int:
 
     return amount_applied
 
-def apply_spell_effect(gs: GameState, caster, target, spell_key: str) -> dict:
-    """
-    Applies the spell and spends MP.
-    Returns a dict describing what happened for UI messaging.
-    """
-    prof = get_spell_profile(spell_key)
+def apply_spell_effect(
+    gs: GameState,
+    caster_id: str,
+    target_id: str,
+    spell_family: str,
+    spell_level: int = 1
+) -> dict:
+    """Apply spell effect - now supports AoE, buffs, and status."""
+    from .magic import get_spell_level_profile
+
+    caster = gs.unit_by_id(caster_id)
+    target = gs.unit_by_id(target_id)
+    if not caster or not target:
+        return {"ok": False, "kind": "none", "amount": 0}
+
+    prof = get_spell_level_profile(spell_family, spell_level)
     mp_cost = int(prof.get("mp_cost", 0) or 0)
 
-    if caster.mp < mp_cost:
-        return {"ok": False, "reason": "Not enough MP", "mp_cost": mp_cost}
+    # Deduct MP
+    caster.mp = max(0, caster.mp - mp_cost)
 
-    effect = prof.get("effect") or {}
+    effect = prof.get("effect", {})
     kind = effect.get("kind", "none")
 
-    result = {"ok": True, "kind": kind, "amount": 0, "killed": False, "mp_cost": mp_cost}
+    # Check for AoE pattern
+    aoe_pattern = effect.get("aoe_pattern", "single")
+    target_rule = prof.get("target", "enemy")
+    affected_units = get_aoe_targets(gs, aoe_pattern, (target.x, target.y), target_rule)
 
-    # Spend MP up front once confirmed
-    caster.mp -= mp_cost
+    results = []
 
-    if kind == "heal":
-        max_amt = int(effect.get("amount", 0) or 0)
-        missing = max(0, target.max_hp - target.hp)
-        healed = min(max_amt, missing)
-        target.hp += healed
-        result["amount"] = healed
-        return result
+    for unit in affected_units:
+        if kind == "heal":
+            amt = int(effect.get("amount", 0) or 0)
+            before = unit.hp
+            unit.hp = min(unit.max_hp, unit.hp + amt)
+            actual = unit.hp - before
+            results.append({"unit_id": unit.id, "kind": "heal", "amount": actual})
 
-    if kind == "damage":
-        amounts = effect.get("amounts") or []
-        dmg = random.choice(amounts) if amounts else 0
-        target.hp -= dmg
-        result["amount"] = dmg
-        if target.hp <= 0 and target.alive:
-            target.alive = False
-            result["killed"] = True
-        return result
+        elif kind == "damage":
+            amounts = effect.get("amounts", [])
+            if amounts:
+                dmg = random.choice(amounts)
+                unit.hp = max(0, unit.hp - dmg)
+                results.append({"unit_id": unit.id, "kind": "damage", "amount": dmg})
 
-    # unknown/no-op
+        elif kind == "stat_buff" or kind == "stat_debuff":
+            stat = effect.get("stat", "attack")  # attack, defense, agility
+            amount = int(effect.get("amount", 0) or 0)
+            if kind == "stat_debuff":
+                amount = -abs(amount)  # ensure negative
+            duration = int(effect.get("duration", 3) or 3)
+
+            # Add modifier to unit
+            if stat not in unit.stat_modifiers:
+                unit.stat_modifiers[stat] = []
+            unit.stat_modifiers[stat].append({
+                "amount": amount,
+                "turns_left": duration,
+                "source": spell_family
+            })
+            results.append({"unit_id": unit.id, "kind": kind, "stat": stat, "amount": amount})
+
+        elif kind == "status_apply":
+            status_type = effect.get("status", "poison")  # poison, sleep, stun, dispel
+            duration = int(effect.get("duration", 3) or 3)
+            damage_per_turn = int(effect.get("damage_per_turn", 0) or 0)
+
+            # Apply status effect
+            status_data = {
+                "type": status_type,
+                "turns_left": duration
+            }
+            if damage_per_turn > 0:
+                status_data["damage"] = damage_per_turn
+
+            unit.status_effects.append(status_data)
+            results.append({"unit_id": unit.id, "kind": "status", "status": status_type})
+
+        elif kind == "status_remove":
+            # Detox spell - removes all status effects
+            removed = len(unit.status_effects)
+            unit.status_effects.clear()
+            results.append({"unit_id": unit.id, "kind": "detox", "removed": removed})
+
+    # Return summary
+    return {
+        "ok": True,
+        "kind": kind,
+        "aoe_pattern": aoe_pattern,
+        "affected": results
+    }
+
+
+def tick_unit_effects(unit):
+    """
+    Process status effects and stat modifiers at start of unit's turn.
+    Decrements durations and removes expired effects.
+    NOTE: Poison damage now happens at END of turn via apply_poison_damage().
+
+    Returns dict: {"expired_effects": [...]}
+    """
+    from .models import Unit
+
+    result = {"expired_effects": []}
+
+    # Process status effects - just decrement and remove expired
+    effects_to_remove = []
+    for i, effect in enumerate(unit.status_effects):
+        # Decrement duration
+        effect["turns_left"] -= 1
+        if effect["turns_left"] <= 0:
+            effects_to_remove.append(i)
+            result["expired_effects"].append(effect["type"])
+
+    # Remove expired effects (reverse order to preserve indices)
+    for i in reversed(effects_to_remove):
+        unit.status_effects.pop(i)
+
+    # Process stat modifiers
+    for stat in list(unit.stat_modifiers.keys()):
+        mods_to_remove = []
+        for i, mod in enumerate(unit.stat_modifiers[stat]):
+            mod["turns_left"] -= 1
+            if mod["turns_left"] <= 0:
+                mods_to_remove.append(i)
+
+        # Remove expired modifiers
+        for i in reversed(mods_to_remove):
+            unit.stat_modifiers[stat].pop(i)
+
+        # Clean up empty stat lists
+        if not unit.stat_modifiers[stat]:
+            del unit.stat_modifiers[stat]
+
     return result
 
+
+def apply_poison_damage(unit):
+    """
+    Apply poison damage at end of unit's turn.
+    Returns dict: {"poison_damage": amount, "died": bool}
+    """
+    result = {"poison_damage": 0, "died": False}
+
+    # Find poison effect
+    for effect in unit.status_effects:
+        if effect["type"] == "poison" and "damage" in effect:
+            poison_dmg = effect["damage"]
+            unit.hp = max(0, unit.hp - poison_dmg)
+            result["poison_damage"] = poison_dmg
+
+            # Check if poison killed the unit
+            if unit.hp <= 0:
+                unit.alive = False
+                result["died"] = True
+
+            break  # Only one poison effect at a time
+
+    return result
+
+
 def end_unit_action(gs: GameState):
+    """
+    End the current unit's turn.
+    Now checks for poison damage and stores result in gs for battle.py to display.
+    """
     if gs.winner: return
+
+    # Check if unit has poison (but don't apply damage yet - battle.py will handle)
+    su = gs.current_unit()
+    poison_info = None
+    if su:
+        for effect in su.status_effects:
+            if effect["type"] == "poison" and "damage" in effect:
+                poison_info = {
+                    "unit_id": su.id,
+                    "unit_name": su.name,
+                    "damage": effect["damage"]
+                }
+                break
+
+    # If poison exists, store info and enter poison phase
+    if poison_info:
+        gs.pending_poison = poison_info
+        gs.phase = "poison_damage"
+        return  # Don't advance turn yet - battle.py will handle after showing message
+
+    # No poison - proceed normally
     gs.move_targets = []
     gs.attack_targets = []
     gs.attack_area = []

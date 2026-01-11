@@ -57,8 +57,8 @@ class OverworldScene:
             from ..engine.state import load_roster, _unit_from_roster
 
             roster = load_roster()
-            # Starting team: Will, Jeremy, Steven, Ana (first 4 blue units in roster)
-            blue_roster = [entry for entry in roster if entry.get("team") == "blue"][:4]
+            # Starting team: Will, Jeremy, Steven, Ana, Jake (first 5 blue units in roster)
+            blue_roster = [entry for entry in roster if entry.get("team") == "blue"][:5]
 
             self.profile_units = []
             for i, entry in enumerate(blue_roster):

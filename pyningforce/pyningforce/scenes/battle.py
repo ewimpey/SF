@@ -180,6 +180,9 @@ class BattleScene:
         self.attack_next_ms = 0
         self.attack_step_delay = 1050    # ms between message steps
 
+        # --- Sleep/status message timing ---
+        self.sleep_message_until_ms = 0  # Timer for sleep message display
+
     def continue_to_next_battle(self):
         # Reset victory flag
         if hasattr(self, '_victory_handled'):
@@ -413,11 +416,17 @@ class BattleScene:
             return False
 
         plan = ai_plan_turn(self.gs)
-        if not plan:
+        if not plan or plan.get("action") == "none":
             return False
 
-        dest, targets = plan
-        self.ai_targets = targets
+        # Store the plan for tick_ai to execute
+        self.ai_plan = plan
+
+        # For spell/attack/move actions, check if we need to move first
+        dest = plan.get("move_to")
+        if dest is None:
+            dest = (su.x, su.y)  # Stay in current position
+        self.ai_targets = plan.get("targets", [])
 
         # Build a path (includes start); if dest==start, path will be [start]
         path = a_star(self.gs.grid, su, (su.x, su.y), dest)
@@ -425,10 +434,17 @@ class BattleScene:
 
         self.gs.phase = "ai_moving"
         self.ai_next_step_ms = pygame.time.get_ticks() + self.ai_step_delay
-        self.gs.log(f"{su.name} is thinking...")
+
+        # Log message based on action type
+        if plan.get("action") == "spell":
+            self.gs.log(f"{su.name} is preparing to cast...")
+        else:
+            self.gs.log(f"{su.name} is thinking...")
         return True
     
     def tick_ai(self):
+        from ..engine.actions import end_unit_action
+
         su = self.gs.current_unit()
         if not su or self.gs.winner or su.team != "red":
             return
@@ -469,6 +485,33 @@ class BattleScene:
         if self.gs.phase == "ai_pause":
             if now < self.ai_pause_until_ms:
                 return
+
+            # Check if we have a spell action to execute
+            if hasattr(self, 'ai_plan') and self.ai_plan.get("action") == "spell":
+                # Check if unit can still cast (not dispelled)
+                if not su.can_cast_spells():
+                    self.gs.log(f"{su.name} is dispelled and cannot cast!")
+                    end_unit_action(self.gs)
+                    return
+
+                spell_family = self.ai_plan["spell_family"]
+                spell_level = self.ai_plan["spell_level"]
+                target_id = self.ai_plan["target_id"]
+
+                target_unit = self.gs.unit_by_id(target_id)
+                if target_unit:
+                    # Set spell state for the sequence
+                    self.gs.spell_family = spell_family
+                    self.gs.spell_level = spell_level
+
+                    # Start spell sequence
+                    self.start_spell_sequence(su, (target_unit.x, target_unit.y), spell_family)
+                    return
+                else:
+                    # Target no longer valid, end turn
+                    self.gs.log(f"{su.name} waits.")
+                    end_unit_action(self.gs)
+                    return
 
             # Attack if possible from current position
             targets_now = compute_attack_range(self.gs, su)
@@ -512,7 +555,9 @@ class BattleScene:
 
         # Calculate hit chance based on agility difference
         import random
-        agility_diff = attacker.agility - tgt.agility
+        attacker_agi = attacker.get_effective_stat("agility")
+        tgt_agi = tgt.get_effective_stat("agility")
+        agility_diff = attacker_agi - tgt_agi
 
         if agility_diff >= 5:
             hit_chance = 0.98  # Attacker much faster
@@ -527,9 +572,11 @@ class BattleScene:
         hit_roll = random.random()
         hit_success = (hit_roll < hit_chance)
 
-        # Calculate damage if hit succeeds
+        # Calculate damage if hit succeeds (using effective stats)
         if hit_success:
-            base = attacker.attack - tgt.defense
+            atk_power = attacker.get_effective_stat("attack")
+            def_power = tgt.get_effective_stat("defense")
+            base = atk_power - def_power
             dmg = max(1, base)  # Minimum 1 damage on hit
         else:
             dmg = 0  # Miss
@@ -662,72 +709,172 @@ class BattleScene:
             cancel_spell_to_menu(self.gs)
             return
 
-        spell_name = get_spell_name(spell_key)
+        # Use hierarchical spell system
+        from ..engine.magic import get_spell_level_profile
+        spell_family = self.gs.spell_family or spell_key  # Fallback to spell_key for backward compatibility
+        spell_level = self.gs.spell_level or 1
+
+        prof = get_spell_level_profile(spell_family, spell_level)
+        spell_name = prof.get("name", spell_family)
 
         # Capture spell result for EXP calculation
         spell_result = {}
 
         def step1():
-            self.gs.log(f"{caster.name} casts {spell_name} on {tgt.name}!")
+            self.gs.log(f"{caster.name} casts {spell_name} Level {spell_level} on {tgt.name}!")
 
         def step_fx():
             # Hide the message box for the FX beat
             self.gs.message = ""
-            self.play_effect(self.fx_for_spell(caster, spell_key), (tx, ty))
+            fx_key = prof.get("fx", "")
+            if fx_key:
+                self.play_effect(fx_key, (tx, ty))
 
         def step2():
             nonlocal spell_result
-            res = apply_spell_effect(self.gs, caster, tgt, spell_key)
+            res = apply_spell_effect(self.gs, caster.id, tgt.id, spell_family, spell_level)
             spell_result = res  # Capture for step3_exp
 
             if not res.get("ok", True):
                 self.gs.log(res.get("reason", "Spell failed."))
                 return
 
-            kind = res.get("kind")
-            amt = int(res.get("amount", 0))
-
-            if kind == "heal":
-                if amt > 0:
-                    self.gs.log(f"{tgt.name} recovers {amt} HP.")
-                else:
-                    self.gs.log(f"{tgt.name} is already at full HP.")
-            elif kind == "damage":
-                self.gs.log(f"{tgt.name} takes {amt} damage.")
-            else:
+            # Handle AoE results - create individual message steps
+            affected = res.get("affected", [])
+            if not affected:
                 self.gs.log("Nothing happens.")
+                return
+
+            # Create message steps for each affected unit (0.5s each)
+            message_steps = []
+            for result in affected:
+                unit = self.gs.unit_by_id(result["unit_id"])
+                if not unit:
+                    continue
+
+                msg = None
+                if result["kind"] == "heal":
+                    amt = result.get("amount", 0)
+                    if amt > 0:
+                        msg = f"{unit.name} recovers {amt} HP!"
+                    else:
+                        msg = f"{unit.name} is already at full HP."
+
+                elif result["kind"] == "damage":
+                    amt = result.get("amount", 0)
+                    msg = f"{unit.name} takes {amt} damage!"
+
+                elif result["kind"] in ["stat_buff", "stat_debuff"]:
+                    stat = result.get("stat", "attack")
+                    amount = result.get("amount", 0)
+                    sign = "+" if amount > 0 else ""
+                    msg = f"{unit.name}'s {stat.upper()} {sign}{amount}!"
+
+                elif result["kind"] == "status":
+                    status_type = result.get("status", "poison")
+                    msg = f"{unit.name} is {status_type}ed!"
+
+                elif result["kind"] == "detox":
+                    if result.get("removed", 0) > 0:
+                        msg = f"{unit.name} is cured!"
+
+                if msg:
+                    # Create a step function for this message
+                    def make_msg_step(message):
+                        def msg_step():
+                            self.gs.log(message)
+                        return msg_step
+                    message_steps.append((make_msg_step(msg), 500))  # 500ms = 0.5s per message
+
+            # Insert message steps at the front of attack_steps
+            # This will make them execute before step3_exp
+            for msg_step in reversed(message_steps):
+                self.attack_steps.insert(0, msg_step)
 
         def step3_exp():
             # Award EXP for magic use (blue team only)
             if caster.team == "blue" and spell_result.get("ok", True):
                 kind = spell_result.get("kind")
-                amt = int(spell_result.get("amount", 0))
+                affected = spell_result.get("affected", [])
 
-                if kind == "heal" and amt > 0:
-                    from ..engine.leveling import calculate_heal_exp, grant_exp
-                    exp_amount = calculate_heal_exp(amt)
-                    gained, leveled_msgs = grant_exp(caster, exp_amount)
+                # Calculate total EXP based on all affected units
+                total_exp = 0
+
+                if kind == "heal":
+                    from ..engine.leveling import calculate_heal_exp
+                    # Award EXP for healing (sum of all healed HP, capped at 50)
+                    total_healed = 0
+                    for result in affected:
+                        if result.get("kind") == "heal":
+                            amt = result.get("amount", 0)
+                            if amt > 0:
+                                total_healed += amt
+                    if total_healed > 0:
+                        # Calculate EXP from total healing, cap at 50
+                        total_exp = min(50, calculate_heal_exp(total_healed))
+
+                elif kind == "damage":
+                    from ..engine.leveling import calculate_combat_exp
+                    # Award EXP for damage - prioritize kills, then damage
+                    # For AoE: Find best EXP outcome, cap at 50
+                    exp_candidates = []
+                    for result in affected:
+                        if result.get("kind") == "damage":
+                            unit = self.gs.unit_by_id(result["unit_id"])
+                            if unit and unit.team != caster.team:
+                                amt = result.get("amount", 0)
+                                is_kill = (unit.hp <= 0)
+                                exp = calculate_combat_exp(caster.level, unit.level, damage=amt, is_kill=is_kill)
+                                exp_candidates.append(exp)
+
+                    # Take highest individual EXP (usually a kill), plus bonus for additional targets
+                    if exp_candidates:
+                        exp_candidates.sort(reverse=True)
+                        total_exp = exp_candidates[0]  # Best outcome (usually a kill = ~48 EXP)
+
+                        # Add small bonus for hitting multiple targets (diminishing returns)
+                        for i, exp in enumerate(exp_candidates[1:], start=1):
+                            bonus = min(exp // (i + 1), 5)  # Max +5 per additional target
+                            total_exp += bonus
+
+                        # Cap at 50 EXP total per turn
+                        total_exp = min(50, total_exp)
+
+                elif kind in ("stat_buff", "stat_debuff"):
+                    # Buff/debuff spells: 20 EXP base + 3 per additional target (max 50)
+                    num_affected = len(affected)
+                    if num_affected > 0:
+                        total_exp = min(50, 20 + (num_affected - 1) * 3)
+
+                elif kind == "status":
+                    # Status spells (poison, sleep, dispel): 25 EXP base + 3 per additional target (max 50)
+                    num_affected = len(affected)
+                    if num_affected > 0:
+                        total_exp = min(50, 25 + (num_affected - 1) * 3)
+
+                elif kind == "detox":
+                    # Detox: 15 EXP base (similar to minor healing)
+                    num_affected = len([r for r in affected if r.get("removed", 0) > 0])
+                    if num_affected > 0:
+                        total_exp = min(50, 15 + (num_affected - 1) * 3)
+
+                # Grant total EXP
+                if total_exp > 0:
+                    from ..engine.leveling import grant_exp
+                    gained, leveled_msgs = grant_exp(caster, total_exp)
                     if gained:
                         self.gs.log(f"{caster.name} gains {gained} EXP.")
                     for m in leveled_msgs:
                         self.gs.log(m)
-                elif kind == "damage":
-                    # Damage spells use combat EXP formula
-                    if tgt.team != caster.team:
-                        from ..engine.leveling import calculate_combat_exp, grant_exp
-                        # Check if the spell killed the target
-                        is_kill = (tgt.hp <= 0)
-                        exp_amount = calculate_combat_exp(caster.level, tgt.level, damage=amt, is_kill=is_kill)
-                        gained, leveled_msgs = grant_exp(caster, exp_amount)
-                        if gained:
-                            self.gs.log(f"{caster.name} gains {gained} EXP.")
-                        for m in leveled_msgs:
-                            self.gs.log(m)
 
         def step_exhausted_if_dead():
-            if tgt.hp <= 0 and tgt.alive:
-                tgt.alive = False
-                self.gs.log(f"{tgt.name} is exhausted!")
+            # Check all affected units for death (in case of AoE)
+            affected = spell_result.get("affected", [])
+            for result in affected:
+                unit = self.gs.unit_by_id(result["unit_id"])
+                if unit and unit.hp <= 0 and unit.alive:
+                    unit.alive = False
+                    self.gs.log(f"{unit.name} is exhausted!")
 
         def step_end():
             self.gs.spell_key = None
@@ -1007,7 +1154,7 @@ class BattleScene:
     
     def draw_message_box(self, surf):
         # Only show during attack animation/message sequencing
-        if self.gs.phase not in ("attack_anim", "text"):
+        if self.gs.phase not in ("attack_anim", "text", "sleep_pause", "poison_damage"):
             return
 
         msg = (self.gs.message or "").strip()
@@ -1240,6 +1387,30 @@ class BattleScene:
             for pos in getattr(self.gs, "attack_area", []):
                 blit_tile_overlay(pos, (*RANGE_MOVE, 80))
 
+        # Show AoE pattern during spell targeting
+        if self.gs.phase == "spell_target_select" and self.gs.target_positions:
+            from ..engine.actions import get_aoe_pattern
+            from ..engine.magic import get_spell_level_profile
+
+            # Get current target position
+            target_idx = self.gs.target_index % len(self.gs.target_positions)
+            target_pos = self.gs.target_positions[target_idx]
+
+            # Get spell info to determine AoE pattern
+            spell_family = self.gs.spell_family
+            spell_level = self.gs.spell_level or 1
+
+            if spell_family:
+                prof = get_spell_level_profile(spell_family, spell_level)
+                effect = prof.get("effect", {})
+                aoe_pattern = effect.get("aoe_pattern", "single")
+
+                # Highlight AoE pattern tiles
+                aoe_tiles = get_aoe_pattern(aoe_pattern, target_pos)
+                for pos in aoe_tiles:
+                    # Use yellow/orange tint for AoE preview
+                    blit_tile_overlay(pos, (255, 200, 0, 120))
+
         # attackables (red tint)
         for pos in self.gs.attack_targets:
             blit_tile_overlay(pos, (*RANGE_ATK, 100))
@@ -1470,6 +1641,7 @@ class BattleScene:
             surf.blit(text, (panel_x + 28, y))
 
     def draw_spell_menu(self, surf):
+        """Draw spell family selection menu."""
         if self.gs.phase != "spell_select":
             return
 
@@ -1477,27 +1649,30 @@ class BattleScene:
         panel_x, panel_y = 10, self.ui_y + 10
 
         u = self.gs.current_unit()
-        spells = getattr(u, "spells", []) if u else []
+        if not u:
+            return
 
-        visible = max(1, min(len(spells), 6))
+        # Get available spell families
+        from ..engine.magic import get_available_families, get_family_display_name
+        families = get_available_families(u)
+
+        visible = max(1, min(len(families), 6))
         panel_h = 34 + UI_PADDING + visible * ITEM_H + UI_PADDING
 
         pygame.draw.rect(surf, MENU_BG, (panel_x, panel_y, panel_w, panel_h))
-
         pygame.draw.rect(surf, (55, 55, 65), (panel_x, panel_y, panel_w, 28))
-        header = "Cast which spell?"
-        if u:
-            header = f"{u.name}: Cast which spell?"
+
+        header = f"{u.name}: Cast which spell?"
         surf.blit(self.font_big.render(header, True, WHITE), (panel_x + 10, panel_y + 4))
 
-        if not spells:
+        if not families:
             surf.blit(self.font_big.render("(No spells)", True, WHITE), (panel_x + 10, panel_y + 40))
             return
 
-        idx = self.gs.spell_index % len(spells)
+        idx = self.gs.spell_index % len(families)
 
         start_y = panel_y + 34 + UI_PADDING
-        for i, key in enumerate(spells[:visible]):
+        for i, family_key in enumerate(families[:visible]):
             y = start_y + i * ITEM_H
             selected = (i == idx)
 
@@ -1508,12 +1683,58 @@ class BattleScene:
                 py = y + ITEM_H // 2
                 pygame.draw.polygon(surf, WHITE, [(px, py), (px + 10, py - 6), (px + 10, py + 6)])
 
-            # show name only (MP cost messaging is handled in the cast step for now)
-            name = get_spell_name(key)
-            prof = get_spell_profile(key)
+            display_name = get_family_display_name(family_key)
+            color = MENU_HILITE if selected else WHITE
+            surf.blit(self.font_big.render(display_name, True, color), (panel_x + 28, y))
+
+    def draw_spell_level_menu(self, surf):
+        """Draw spell level selection submenu."""
+        if self.gs.phase != "spell_level_select":
+            return
+
+        panel_w = 280
+        panel_x, panel_y = 10, self.ui_y + 10
+
+        u = self.gs.current_unit()
+        if not u or not self.gs.spell_family:
+            return
+
+        # Get unlocked levels for this family
+        from ..engine.magic import get_unlocked_levels, get_spell_level_profile, get_family_display_name
+        levels = get_unlocked_levels(u, self.gs.spell_family)
+
+        if not levels:
+            return
+
+        visible = max(1, min(len(levels), 6))
+        panel_h = 34 + UI_PADDING + visible * ITEM_H + UI_PADDING
+
+        pygame.draw.rect(surf, MENU_BG, (panel_x, panel_y, panel_w, panel_h))
+        pygame.draw.rect(surf, (55, 55, 65), (panel_x, panel_y, panel_w, 28))
+
+        family_name = get_family_display_name(self.gs.spell_family)
+        header = f"{family_name}: Choose level"
+        surf.blit(self.font_big.render(header, True, WHITE), (panel_x + 10, panel_y + 4))
+
+        idx = self.gs.spell_level_index % len(levels)
+
+        start_y = panel_y + 34 + UI_PADDING
+        for i, level in enumerate(levels[:visible]):
+            y = start_y + i * ITEM_H
+            selected = (i == idx)
+
+            if selected:
+                sel_rect = pygame.Rect(panel_x + 6, y - 2, panel_w - 12, ITEM_H)
+                pygame.draw.rect(surf, MENU_SEL_BG, sel_rect)
+                px = panel_x + 12
+                py = y + ITEM_H // 2
+                pygame.draw.polygon(surf, WHITE, [(px, py), (px + 10, py - 6), (px + 10, py + 6)])
+
+            # Get spell profile for this level
+            prof = get_spell_level_profile(self.gs.spell_family, level)
             mp_cost = int(prof.get("mp_cost", 0) or 0)
 
-            label = f"{name}  ({mp_cost} MP)"
+            label = f"Level {level}  ({mp_cost} MP)"
             color = MENU_HILITE if selected else WHITE
             surf.blit(self.font_big.render(label, True, color), (panel_x + 28, y))
 
@@ -1564,6 +1785,48 @@ class BattleScene:
         info_x = portrait_x + portrait_w + 30
         info_y = portrait_y
         line_h = 24
+
+        # Status/buff indicators at the very top
+        status_indicators = []
+
+        # Check for status effects
+        for effect in getattr(u, 'status_effects', []):
+            effect_type = effect.get('type', '')
+            turns = effect.get('turns_left', 0)
+            if effect_type == 'poison':
+                status_indicators.append(f"POISONED ({turns})")
+            elif effect_type == 'sleep':
+                status_indicators.append(f"ASLEEP ({turns})")
+            elif effect_type == 'stun':
+                status_indicators.append(f"STUNNED ({turns})")
+            elif effect_type == 'dispel':
+                status_indicators.append(f"DISPELLED ({turns})")
+
+        # Check for stat modifiers (buffs/debuffs)
+        stat_mods = getattr(u, 'stat_modifiers', {})
+        for stat, mods in stat_mods.items():
+            total_mod = sum(m.get('amount', 0) for m in mods)
+            max_turns = max(m.get('turns_left', 0) for m in mods) if mods else 0
+            if total_mod > 0:
+                status_indicators.append(f"BOOSTED {stat.upper()} +{total_mod} ({max_turns})")
+            elif total_mod < 0:
+                status_indicators.append(f"REDUCED {stat.upper()} {total_mod} ({max_turns})")
+
+        # Display indicators
+        if status_indicators:
+            indicator_y = info_y
+            for indicator in status_indicators:
+                # Use a warning yellow/red color for negative effects, green for positive
+                if any(word in indicator for word in ['POISONED', 'ASLEEP', 'STUNNED', 'DISPELLED', 'REDUCED']):
+                    color = (255, 100, 100)  # Light red for negative effects
+                else:
+                    color = (100, 255, 100)  # Light green for buffs
+
+                indicator_surf = self.font.render(indicator, True, color)
+                surf.blit(indicator_surf, (info_x, indicator_y))
+                indicator_y += line_h
+
+            info_y = indicator_y + 10  # Add spacing after indicators
 
         # Header: Name (and Class for allies only)
         name_surf = self.font_big.render(u.name, True, HIGHLIGHT)
@@ -1632,13 +1895,19 @@ class BattleScene:
         surf.blit(spells_title, (info_x, info_y))
         info_y += line_h
 
-        spells = getattr(u, 'spells', [])
-        if spells:
-            for spell_key in spells:
-                spell_name = get_spell_name(spell_key)
-                spell_surf = self.font.render(spell_name, True, TEXT_COLOR)
-                surf.blit(spell_surf, (info_x + 10, info_y))
-                info_y += line_h
+        # Use hierarchical spell system
+        from ..engine.magic import get_available_families, get_unlocked_levels, get_family_display_name
+        families = get_available_families(u)
+        if families:
+            for family_key in families:
+                levels = get_unlocked_levels(u, family_key)
+                if levels:
+                    max_level = max(levels)
+                    family_name = get_family_display_name(family_key)
+                    spell_text = f"{family_name} L{max_level}"
+                    spell_surf = self.font.render(spell_text, True, TEXT_COLOR)
+                    surf.blit(spell_surf, (info_x + 10, info_y))
+                    info_y += line_h
         else:
             none_surf = self.font.render("None", True, TEXT_COLOR)
             surf.blit(none_surf, (info_x + 10, info_y))
@@ -1810,36 +2079,70 @@ class BattleScene:
             self.gs.message = f"{get_item_name(item_key)}: Enter to use. ESC to cancel."
 
         elif self.gs.phase == "spell_select":
-            su = self.gs.current_unit()
-            spells = getattr(su, "spells", []) if su else []
-            if not su or not spells:
+            # Select spell family → go to level selection
+            from ..engine.magic import get_available_families
+            u = self.gs.current_unit()
+            if not u:
+                return
+
+            families = get_available_families(u)
+            if not families:
                 self.gs.message = "No spells."
                 self.gs.phase = "menu"
                 return
 
-            spell_key = spells[self.gs.spell_index % len(spells)]
-            prof = get_spell_profile(spell_key)
+            idx = self.gs.spell_index % len(families)
+            self.gs.spell_family = families[idx]
+            self.gs.spell_level_index = 0
+            self.gs.phase = "spell_level_select"
+            self.gs.message = "Select spell level (↑/↓), Enter to cast, ESC to go back."
+
+        elif self.gs.phase == "spell_level_select":
+            # Select level → proceed to targeting
+            from ..engine.magic import get_unlocked_levels, get_spell_level_profile
+            from ..engine.actions import compute_spell_targets, compute_spell_area
+
+            u = self.gs.current_unit()
+            if not u or not self.gs.spell_family:
+                return
+
+            levels = get_unlocked_levels(u, self.gs.spell_family)
+            if not levels:
+                return
+
+            idx = self.gs.spell_level_index % len(levels)
+            selected_level = levels[idx]
+
+            # Get spell profile
+            prof = get_spell_level_profile(self.gs.spell_family, selected_level)
             mp_cost = int(prof.get("mp_cost", 0) or 0)
-            if su.mp < mp_cost:
+
+            # Check MP
+            if u.mp < mp_cost:
                 self.gs.message = "Not enough MP."
-                self.gs.spell_key = None
-                self.gs.phase = "menu"
                 return
-            self.gs.spell_key = spell_key
 
-            targets = compute_spell_targets(self.gs, su, spell_key)
-            self.gs.attack_area = compute_spell_area(self.gs, su, spell_key)
-            self.gs.attack_targets = targets
+            # Store selected spell info
+            self.gs.spell_key = self.gs.spell_family  # family key
+            self.gs.spell_level = selected_level
+
+            # Compute targets
+            targets = compute_spell_targets(self.gs, self.gs.spell_family, selected_level)
             if not targets:
-                self.gs.message = "No valid target."
-                self.gs.spell_key = None
-                self.gs.phase = "menu"
+                self.gs.message = "No valid targets in range."
                 return
 
-            self.gs.phase = "spell_target_select"
             self.gs.target_positions = targets
             self.gs.target_index = 0
-            self.gs.message = f"{get_spell_name(spell_key)}: Enter to cast. ESC to cancel."
+
+            # Compute spell area (for visualization)
+            area = compute_spell_area(self.gs, self.gs.spell_family, selected_level)
+            self.gs.attack_area = area
+
+            # Move to targeting phase
+            self.gs.phase = "spell_target_select"
+            spell_name = prof.get("name", self.gs.spell_family)
+            self.gs.message = f"{spell_name} Level {selected_level}: Enter to cast. ESC to cancel."
 
 
         elif self.gs.phase == "target_select":
@@ -1896,6 +2199,12 @@ class BattleScene:
 
 
                 elif event.type == pygame.KEYDOWN:
+                    # Special handling for sleep_pause - any key skips the wait
+                    if self.gs.phase == "sleep_pause":
+                        from ..engine.actions import end_unit_action
+                        end_unit_action(self.gs)
+                        continue
+
                     # Don't accept input during these animations
                     if self.gs.phase in ("ai_moving", "ai_pause", "attack_anim"):
                         continue
@@ -2086,10 +2395,19 @@ class BattleScene:
                             if stacks:
                                 self.gs.item_index = (self.gs.item_index - 1) % len(stacks)
                         elif self.gs.phase == "spell_select":
+                            from ..engine.magic import get_available_families
                             su = self.gs.current_unit()
-                            spells = getattr(su, "spells", []) if su else []
-                            if spells:
-                                self.gs.spell_index = (self.gs.spell_index - 1) % len(spells)
+                            if su:
+                                families = get_available_families(su)
+                                if families:
+                                    self.gs.spell_index = (self.gs.spell_index - 1) % len(families)
+                        elif self.gs.phase == "spell_level_select":
+                            from ..engine.magic import get_unlocked_levels
+                            su = self.gs.current_unit()
+                            if su and self.gs.spell_family:
+                                levels = get_unlocked_levels(su, self.gs.spell_family)
+                                if levels:
+                                    self.gs.spell_level_index = (self.gs.spell_level_index - 1) % len(levels)
                         else:
                             self.move_cursor(0, -1)
                     elif event.key == pygame.K_DOWN:
@@ -2101,10 +2419,19 @@ class BattleScene:
                             if stacks:
                                 self.gs.item_index = (self.gs.item_index + 1) % len(stacks)
                         elif self.gs.phase == "spell_select":
+                            from ..engine.magic import get_available_families
                             su = self.gs.current_unit()
-                            spells = getattr(su, "spells", []) if su else []
-                            if spells:
-                                self.gs.spell_index = (self.gs.spell_index + 1) % len(spells)
+                            if su:
+                                families = get_available_families(su)
+                                if families:
+                                    self.gs.spell_index = (self.gs.spell_index + 1) % len(families)
+                        elif self.gs.phase == "spell_level_select":
+                            from ..engine.magic import get_unlocked_levels
+                            su = self.gs.current_unit()
+                            if su and self.gs.spell_family:
+                                levels = get_unlocked_levels(su, self.gs.spell_family)
+                                if levels:
+                                    self.gs.spell_level_index = (self.gs.spell_level_index + 1) % len(levels)
                         else:
                             self.move_cursor(0, 1)
 
@@ -2112,6 +2439,10 @@ class BattleScene:
                         if self.gs.phase == "item_select":
                             self.gs.phase = "menu"
                             self.gs.message = "Choose: Stay / Attack / Item / Magic"
+                        elif self.gs.phase == "spell_level_select":
+                            # Go back to family selection
+                            self.gs.phase = "spell_select"
+                            self.gs.message = "Cast which spell? (↑/↓), Enter to select, ESC to go back."
                         elif self.gs.phase == "spell_select":
                             self.gs.phase = "menu"
                             self.gs.message = "Choose: Stay / Attack / Item / Magic"
@@ -2151,6 +2482,27 @@ class BattleScene:
             su = self.gs.current_unit()
             if su and not self.gs.winner:
                 if su.team == "red" and self.gs.phase == "move_select":
+                    # Check for turn change and tick AI status effects
+                    if su.id != self.prev_unit_id:
+                        from ..engine.actions import tick_unit_effects, end_unit_action
+
+                        # Tick status effects and buffs at start of AI turn
+                        tick_result = tick_unit_effects(su)
+                        # (Poison damage now happens at END of turn)
+
+                        # Check if AI unit is incapacitated (sleep/stun)
+                        if su.is_incapacitated():
+                            self.gs.message = f"{su.name} is asleep and cannot act!"
+                            # Set timer for 1 second message display before ending turn
+                            self.sleep_message_until_ms = pygame.time.get_ticks() + 1000
+                            self.gs.phase = "sleep_pause"  # New phase to block input
+                            self.prev_unit_id = None  # Reset so next unit gets checked
+                            continue
+
+                        # Track that we've processed this AI unit's turn start
+                        self.prev_unit_id = su.id
+
+                    # Start AI turn if not incapacitated
                     self.start_ai_turn()
                 if self.gs.phase in ("ai_moving", "ai_pause"):
                     self.tick_ai()
@@ -2159,16 +2511,79 @@ class BattleScene:
             if self.gs.phase == "attack_anim":
                 self.tick_attack_sequence()
 
+            # --- sleep pause handling ---
+            if self.gs.phase == "sleep_pause":
+                now = pygame.time.get_ticks()
+                # Check if timer expired or any key pressed
+                if now >= self.sleep_message_until_ms:
+                    # Timer expired, end turn
+                    from ..engine.actions import end_unit_action
+                    end_unit_action(self.gs)
 
-            # refresh ranges each new turn / after moves
-            su = self.gs.current_unit()
-            if su and not self.gs.winner:
-                if su.team == "red" and self.gs.phase == "move_select":
-                    # Don't let AI run while player is exploring/inspecting
-                    if self.gs.phase not in ("explore", "inspect"):
-                        ai_plan_turn(self.gs)
+            # --- poison damage handling ---
+            if self.gs.phase == "poison_damage":
+                # Apply poison damage and show centered message
+                if hasattr(self.gs, 'pending_poison') and self.gs.pending_poison:
+                    poison_info = self.gs.pending_poison
+                    unit = self.gs.unit_by_id(poison_info["unit_id"])
 
-            if su and self.gs.phase == "move_select":
+                    if unit and not hasattr(self, 'poison_message_until_ms'):
+                        # First time entering this phase - apply damage
+                        from ..engine.actions import apply_poison_damage
+                        result = apply_poison_damage(unit)
+
+                        # Set centered message
+                        dmg = result["poison_damage"]
+                        if result["died"]:
+                            self.gs.message = f"{unit.name} was damaged {dmg} by the poison and died!"
+                        else:
+                            self.gs.message = f"{unit.name} was damaged {dmg} by the poison!"
+
+                        # Set timer for 1 second
+                        self.poison_message_until_ms = pygame.time.get_ticks() + 1000
+
+                # Check if timer expired
+                if hasattr(self, 'poison_message_until_ms'):
+                    now = pygame.time.get_ticks()
+                    if now >= self.poison_message_until_ms:
+                        # Timer expired - finish ending turn
+                        del self.poison_message_until_ms
+                        self.gs.pending_poison = None
+
+                        # Now actually end the turn
+                        self.gs.move_targets = []
+                        self.gs.attack_targets = []
+                        self.gs.attack_area = []
+                        self.gs.preview_pos = None
+                        self.gs.phase = "move_select"
+                        self.gs.check_win()
+                        if not self.gs.winner:
+                            self.gs.advance_turn()
+
+            if self.gs.phase == "move_select":
+                su = self.gs.current_unit()
+                # Detect turn change and tick status effects
+                if su.id != self.prev_unit_id:
+                    from ..engine.actions import tick_unit_effects, end_unit_action
+
+                    # Tick status effects and buffs at start of turn
+                    tick_result = tick_unit_effects(su)
+                    # (Poison damage now happens at END of turn)
+
+                    # Check if unit is incapacitated (sleep/stun)
+                    if su.is_incapacitated():
+                        self.gs.message = f"{su.name} is asleep and cannot act!"
+                        # Set timer for 1 second message display before ending turn
+                        self.sleep_message_until_ms = pygame.time.get_ticks() + 1000
+                        self.gs.phase = "sleep_pause"  # New phase to block input
+                        self.prev_unit_id = None  # Reset so next unit gets checked
+                        continue
+
+                    # Turn changed - animate cursor from old position to new unit
+                    old_cursor = (self.cursor_anim_x, self.cursor_anim_y) if not self.cursor_animating else self.gs.cursor
+                    self.start_cursor_animation(old_cursor, (su.x, su.y))
+                    self.prev_unit_id = su.id
+
                 # IMPORTANT: Don't recompute move range just because attack range is empty.
                 if not self.gs.move_targets:
                     self.gs.move_targets = compute_move_range(self.gs, su)
@@ -2178,13 +2593,6 @@ class BattleScene:
                 if self.gs.preview_pos is None:
                     self.gs.preview_pos = (su.x, su.y)
                     self.gs.cursor = (su.x, su.y)
-
-                # Detect turn change and start cursor animation
-                if su.id != self.prev_unit_id:
-                    # Turn changed - animate cursor from old position to new unit
-                    old_cursor = (self.cursor_anim_x, self.cursor_anim_y) if not self.cursor_animating else self.gs.cursor
-                    self.start_cursor_animation(old_cursor, (su.x, su.y))
-                    self.prev_unit_id = su.id
 
                 if self.gs.preview_pos != self.gs.cursor:
                     self.gs.preview_pos = self.gs.cursor
@@ -2224,6 +2632,7 @@ class BattleScene:
             self.draw_menu(self.canvas)
             self.draw_item_menu(self.canvas)
             self.draw_spell_menu(self.canvas)
+            self.draw_spell_level_menu(self.canvas)
             self.draw_message_box(self.canvas)
 
 
