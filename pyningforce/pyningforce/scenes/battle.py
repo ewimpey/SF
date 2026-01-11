@@ -9,7 +9,7 @@ from ..engine import (
     GameState, start_battle,
     compute_move_range, compute_attack_range,
     do_move_or_open_menu, menu_confirm, cancel_to_menu, cancel_menu_to_move,
-    perform_attack, end_unit_action, Grid, TERRAIN, get_weapon_name,
+    perform_attack, end_unit_action, Grid, TERRAIN,
     apply_item_effect, get_item_name, cancel_item_to_menu, compute_item_targets,
     compute_spell_targets, apply_spell_effect, get_spell_name, cancel_spell_to_menu,
     get_spell_profile
@@ -20,7 +20,6 @@ from ..render.assets import load_tile_images, load_character_images
 from ..engine.actions import ai_plan_turn, a_star
 from ..render.effects import get_frames as get_effect_frames
 
-from ..engine.weapons import get_weapon_profile
 from ..engine.items import get_item_profile
 from ..engine.magic import get_spell_profile
 from ..engine.leveling import grant_exp, level_up
@@ -365,16 +364,17 @@ class BattleScene:
     def fx_for_attack(self, attacker) -> str:
         """
         Attack FX:
-        - weapon profile fx if weapon equipped
+        - equipped weapon fx if weapon equipped
         - else character fx
         - fallback slash
         """
         if not attacker:
             return "slash"
 
-        wkey = getattr(attacker, "weapon", None)
+        # Check equipped weapon FX first
+        wkey = getattr(attacker, "equipped_weapon", None)
         if isinstance(wkey, str) and wkey.strip():
-            prof = get_weapon_profile(wkey)
+            prof = get_item_profile(wkey)
             fx = prof.get("fx")
             if isinstance(fx, str) and fx.strip():
                 return fx.strip()
@@ -1859,8 +1859,8 @@ class BattleScene:
         stats.append(f"Move: {u.move}")
         stats.append("")
 
-        # Weapon for everyone
-        stats.append(f"Weapon: {get_weapon_name(u.weapon) if u.weapon else 'None'}")
+        # Weapon for everyone (now using equipped_weapon)
+        stats.append(f"Weapon: {get_item_name(u.equipped_weapon) if u.equipped_weapon else 'None'}")
 
         for stat in stats:
             if stat:

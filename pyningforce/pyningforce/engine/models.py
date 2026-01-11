@@ -4,6 +4,9 @@ from typing import Tuple, Set, Dict, Any, List
 import hashlib
 import random
 
+# Inventory limit
+MAX_INVENTORY_SIZE = 4
+
 @dataclass
 class Unit:
     id: str
@@ -33,7 +36,7 @@ class Unit:
     spell_learns: Dict[int, list[Dict[str, Any]]] = field(default_factory=dict)
 
     sprite: str | None = None
-    weapon: str | None = None
+    equipped_weapon: str | None = None  # Item key of equipped weapon
     fx: str | None = None
 
     alive: bool = True

@@ -12,7 +12,5 @@ from .actions import (
 
 from .items import get_item_name
 
-from .weapons import get_weapon_name
-
 from .magic import get_spell_name, get_spell_profile
 

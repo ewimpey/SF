@@ -1531,9 +1531,9 @@ class OverworldScene:
         surf.blit(move_text, (stats_x, stats_y))
         stats_y += 30
 
-        # Weapon
-        from ..engine.weapons import get_weapon_name
-        weapon_name = get_weapon_name(getattr(unit, "weapon", None))
+        # Weapon (now using equipped_weapon)
+        from ..engine.items import get_item_name
+        weapon_name = get_item_name(getattr(unit, "equipped_weapon", None))
         weapon_text = self.font.render(f"Weapon: {weapon_name}", True, TEXT_COLOR)
         surf.blit(weapon_text, (stats_x, stats_y))
 

@@ -1,7 +1,6 @@
 from typing import List, Tuple, Optional
 from .state import GameState
 from .pathfinding import reachable_tiles, a_star
-from .weapons import get_weapon_profile
 from .items import get_item_profile, get_item_name
 import random
 from .magic import get_spell_profile, get_spell_name
@@ -44,8 +43,10 @@ def compute_move_range(gs: GameState, unit) -> list[tuple[int, int]]:
     return tiles
 
 def compute_attack_range(gs: GameState, unit) -> List[Tuple[int,int]]:
-    prof = get_weapon_profile(getattr(unit, "weapon", None))
-    allowed = set(prof.get("dists", [1]))
+    # Use equipped weapon from unified item system
+    weapon_key = getattr(unit, "equipped_weapon", None)
+    prof = get_item_profile(weapon_key) if weapon_key else {}
+    allowed = set(prof.get("dists", [1]))  # Default to melee range 1
     max_d = max(allowed) if allowed else 1
 
     tiles: List[Tuple[int,int]] = []
@@ -94,8 +95,10 @@ def compute_attack_area(gs: GameState, unit) -> List[Tuple[int,int]]:
     """
     Return all tiles in weapon attack range (Manhattan diamond), regardless of occupancy.
     """
-    prof = get_weapon_profile(getattr(unit, "weapon", None))
-    allowed = set(prof.get("dists", [1]))
+    # Use equipped weapon from unified item system
+    weapon_key = getattr(unit, "equipped_weapon", None)
+    prof = get_item_profile(weapon_key) if weapon_key else {}
+    allowed = set(prof.get("dists", [1]))  # Default to melee range 1
     max_d = max(allowed) if allowed else 1
 
     area: List[Tuple[int,int]] = []

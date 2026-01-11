@@ -8,7 +8,6 @@ from importlib.resources import files
 from .models import Unit
 from .grid import Grid
 from ..dataio.loader import load_map_json
-from .weapons import get_weapon_profile, get_bonus
 from .leveling import apply_start_level
 
 
@@ -169,11 +168,16 @@ def _unit_from_roster(uid: str, team: str, spawn_xy: Dict[str, int], entry: Dict
     name = str(entry.get("name") or entry.get("class") or "Unit")
     class_name = str(entry.get("class") or "Class")
     sprite = entry.get("sprite")
-    weapon = entry.get("weapon")
     fx = entry.get("fx")
 
     inv = list(entry.get("inventory") or [])
     spells = list(entry.get("spells") or [])
+
+    # Enforce 4-item inventory limit
+    from .models import MAX_INVENTORY_SIZE
+    if len(inv) > MAX_INVENTORY_SIZE:
+        print(f"Warning: {name} has {len(inv)} items, truncating to {MAX_INVENTORY_SIZE}")
+        inv = inv[:MAX_INVENTORY_SIZE]
 
     # Hierarchical spell system
     spell_families = dict(entry.get("spell_families") or {})
@@ -206,7 +210,7 @@ def _unit_from_roster(uid: str, team: str, spawn_xy: Dict[str, int], entry: Dict
         name=name,
         class_name=class_name,
         sprite=sprite,
-        weapon=weapon,
+        equipped_weapon=None,  # Will be set below via auto-equip
         inventory=inv,
         spells=spells,
         spell_families=spell_families,
@@ -245,12 +249,19 @@ def _unit_from_roster(uid: str, team: str, spawn_xy: Dict[str, int], entry: Dict
     u.base_agility = u.agility
     u.base_move = u.move
 
-    # --- Apply weapon bonuses (v1: add on top of base) ---
-    prof = get_weapon_profile(u.weapon)
-    u.attack = u.base_attack + get_bonus(prof, "attack")
-    u.defense = u.base_defense + get_bonus(prof, "defense")
-    u.agility = u.base_agility + get_bonus(prof, "agility")
-    u.move = u.base_move + get_bonus(prof, "move")
+    # --- Auto-equip first weapon in inventory (if any and valid for class) ---
+    from .equipment import can_equip_weapon, equip_weapon
+    from .items import get_item_profile
+
+    for item_key in inv:
+        prof = get_item_profile(item_key)
+        if prof.get("type") == "weapon":
+            can_equip, reason = can_equip_weapon(u, item_key)
+            if can_equip:
+                equip_weapon(u, item_key)
+                break  # Only equip first valid weapon
+            else:
+                print(f"Warning: {name} cannot equip {item_key}: {reason}")
 
     return u
 

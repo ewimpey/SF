@@ -4,7 +4,6 @@
     "name": "Will",
     "class": "Swd",
     "sprite": "will",
-    "weapon": "wooden_sword",
     "stats": {
       "agility": 6,
       "move": 7,
@@ -13,7 +12,7 @@
       "max_hp": 15,
       "max_mp": 0
     },
-    "inventory": ["medical_herb", "medical_herb"],
+    "inventory": ["wooden_sword", "medical_herb", "medical_herb"],
     "move_modes": ["ground"],
     "growth": { "hp": 0.55, "attack": 0.45, "defense": 0.35 },
     "start_level": 1
@@ -22,7 +21,6 @@
   "team": "blue",
   "name": "Jeremy",
   "class": "Warrior",
-  "weapon": "short_axe",
   "sprite": "jeremy",
   "stats": {
     "agility": 5,
@@ -33,7 +31,7 @@
     "max_mp": 0
   },
   "fx": "slash",
-  "inventory": [],
+  "inventory": ["short_axe"],
   "move_modes": ["ground"],
   "growth": { "hp": 0.55, "attack": 0.45, "defense": 0.35 },
   "start_level": 1
@@ -42,7 +40,6 @@
     "team": "blue",
     "name": "Steven",
     "class": "Knight",
-    "weapon": "spear",
     "sprite": "steven",
     "stats": {
       "agility": 7,
@@ -52,7 +49,7 @@
       "max_hp": 18,
       "max_mp": 0
     },
-    "inventory": [],
+    "inventory": ["spear"],
     "move_modes": ["ground"],
     "growth": { "hp": 0.55, "attack": 0.45, "defense": 0.35 },
     "start_level": 1
@@ -61,7 +58,6 @@
     "team": "blue",
     "name": "Ana",
     "class": "Healer",
-    "weapon": "wooden_staff",
     "sprite": "ana",
     "stats": {
       "agility": 6,
@@ -80,14 +76,13 @@
     "spell_learns": {
       "2": [{"family": "heal", "level": 2}]
     },
-    "inventory": [],
+    "inventory": ["wooden_staff"],
     "start_level": 1
   },
   {
     "team": "blue",
     "name": "Jake",
     "class": "Archer",
-    "weapon": "wooden_bow",
     "sprite": "jake",
     "stats": {
       "agility": 7,
@@ -98,7 +93,7 @@
       "max_mp": 0
     },
     "fx": "arrow",
-    "inventory": [],
+    "inventory": ["wooden_bow"],
     "move_modes": ["ground"],
     "growth": { "hp": 0.55, "attack": 0.45, "defense": 0.35 },
     "start_level": 1
@@ -107,7 +102,6 @@
   "team": "blue",
   "name": "Red Robin",
   "class": "Birdman",
-  "weapon": "blazing_rod",
   "sprite": "red_robin",
   "stats": {
     "agility": 7,
@@ -124,7 +118,7 @@
       "unlocked_levels": [1, 2]
     }
   },
-  "inventory": ["medical_herb"],
+  "inventory": ["blazing_rod", "medical_herb"],
   "move_modes": ["air"],
   "growth": { "hp": 0.55, "attack": 0.45, "defense": 0.35 },
   "start_level": 1
@@ -134,7 +128,6 @@
     "name": "Goblin",
     "level": 2,
     "class": "Warrior",
-    "weapon": "wooden_sword",
     "sprite": "goblin",
     "stats": {
       "agility": 5,
@@ -143,7 +136,8 @@
       "defense": 5,
       "max_hp": 12,
       "max_mp": 0
-    }
+    },
+    "inventory": ["wooden_sword"]
   },
   {
     "team": "red",
@@ -186,7 +180,6 @@
   "level": 6,
   "class": "Zombie",
   "sprite": "zomby",
-  "weapon": "short_axe",
   "stats": {
     "agility": 6,
     "move": 5,
@@ -195,6 +188,7 @@
     "max_hp": 40,
     "max_mp": 0
   },
+  "inventory": ["short_axe"],
   "move_modes": ["ground"],
   "fx": "green_ooze"
 },
@@ -204,7 +198,6 @@
   "level": 4,
   "class": "Monster",
   "sprite": "green_gool",
-  "weapon": "skeleton_club",
   "stats": {
     "agility": 7,
     "move": 5,
@@ -213,6 +206,7 @@
     "max_hp": 18,
     "max_mp": 0
   },
+  "inventory": ["skeleton_club"],
   "move_modes": ["ground"],
   "fx": "slash"
 },
@@ -239,7 +233,6 @@
   "level": 5,
   "class": "Mage",
   "sprite": "goblin",
-  "weapon": "wooden_staff",
   "stats": {
     "agility": 6,
     "move": 4,
@@ -248,6 +241,7 @@
     "max_hp": 16,
     "max_mp": 20
   },
+  "inventory": ["wooden_staff"],
   "spells": ["freeze", "freeze2", "blaze", "heal"],
   "spell_families": {
     "freeze": {"unlocked_levels": [1, 2]},
@@ -263,7 +257,6 @@
   "level": 3,
   "class": "Shaman",
   "sprite": "goblin",
-  "weapon": "wooden_staff",
   "stats": {
     "agility": 5,
     "move": 4,
@@ -272,6 +265,7 @@
     "max_hp": 12,
     "max_mp": 15
   },
+  "inventory": ["wooden_staff"],
   "spells": ["freeze"],
   "spell_families": {
     "freeze": {"unlocked_levels": [1]}

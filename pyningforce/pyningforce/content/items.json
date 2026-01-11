@@ -3,7 +3,7 @@
     "name": "Medical Herb",
     "type": "consumable",
     "range": 1,
-    "target": "ally", 
+    "target": "ally",
     "effect": { "kind": "heal", "amount": 10 }
   },
   "healing_seed": {
@@ -12,6 +12,95 @@
     "range": 1,
     "target": "ally",
     "effect": { "kind": "heal", "amount": 20 }
+  },
+  "wooden_sword": {
+    "name": "Wooden Sword",
+    "type": "weapon",
+    "weapon_type": "sword",
+    "allowed_classes": ["Swd", "Warrior"],
+    "dists": [1],
+    "bonuses": {"attack": 3, "defense": 0, "agility": 0, "move": 0},
+    "fx": null,
+    "target": "enemy"
+  },
+  "wooden_staff": {
+    "name": "Wooden Staff",
+    "type": "weapon",
+    "weapon_type": "staff",
+    "allowed_classes": ["Healer", "Mage", "Shaman"],
+    "dists": [1],
+    "bonuses": {"attack": 1, "defense": 0, "agility": 0, "move": 0},
+    "fx": null,
+    "target": "enemy"
+  },
+  "skeleton_club": {
+    "name": "Skeleton Club",
+    "type": "weapon",
+    "weapon_type": "sword",
+    "allowed_classes": ["Swd", "Warrior"],
+    "dists": [1],
+    "bonuses": {"attack": 4, "defense": 0, "agility": 0, "move": 0},
+    "fx": null,
+    "target": "enemy"
+  },
+  "wooden_lance": {
+    "name": "Wooden Lance",
+    "type": "weapon",
+    "weapon_type": "spear",
+    "allowed_classes": ["Knight"],
+    "dists": [1],
+    "bonuses": {"attack": 2, "defense": 0, "agility": 0, "move": 0},
+    "fx": null,
+    "target": "enemy"
+  },
+  "short_axe": {
+    "name": "Short Axe",
+    "type": "weapon",
+    "weapon_type": "axe",
+    "allowed_classes": ["Warrior", "Zombie"],
+    "dists": [1],
+    "bonuses": {"attack": 3, "defense": 0, "agility": 0, "move": 0},
+    "fx": null,
+    "target": "enemy"
+  },
+  "spear": {
+    "name": "Spear",
+    "type": "weapon",
+    "weapon_type": "spear",
+    "allowed_classes": ["Knight"],
+    "dists": [1, 2],
+    "bonuses": {"attack": 2, "defense": 0, "agility": 0, "move": 0},
+    "fx": "spear",
+    "target": "enemy"
+  },
+  "wooden_bow": {
+    "name": "Wooden Bow",
+    "type": "weapon",
+    "weapon_type": "bow",
+    "allowed_classes": ["Archer", "Birdman"],
+    "dists": [2],
+    "bonuses": {"attack": 2, "defense": 0, "agility": 0, "move": 0},
+    "fx": "arrow",
+    "target": "enemy"
+  },
+  "long_range": {
+    "name": "Long Range",
+    "type": "weapon",
+    "weapon_type": "bow",
+    "allowed_classes": ["Archer", "Birdman"],
+    "dists": [2, 3],
+    "bonuses": {"attack": 2, "defense": 0, "agility": 0, "move": 0},
+    "fx": null,
+    "target": "enemy"
+  },
+  "blazing_rod": {
+    "name": "Blazing Rod",
+    "type": "weapon",
+    "weapon_type": "rod",
+    "allowed_classes": ["Birdman", "Mage"],
+    "dists": [1],
+    "bonuses": {"attack": 2, "defense": 0, "agility": 0, "move": 0},
+    "fx": "flame-slash",
+    "target": "enemy"
   }
-
 }
