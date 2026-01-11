@@ -521,10 +521,10 @@ def menu_confirm(gs: GameState):
             gs.message = "No items."
             return
 
-        gs.phase = "item_select"
-        gs.item_index = 0
-        gs.item_key = None
-        gs.message = "Use which item? (↑/↓), Enter to select, ESC to go back."
+        # Show item action menu (Use/Equip/Give/Drop)
+        gs.phase = "item_action_select"
+        gs.item_action_index = 0
+        gs.message = "What to do? (↑/↓), Enter to select, ESC to go back."
         return
 
     elif choice == "Magic":
@@ -548,8 +548,81 @@ def menu_confirm(gs: GameState):
         gs.message = f"{choice} not implemented."
 
 
+def item_action_confirm(gs: GameState):
+    """Handle selection of Use/Equip/Give/Drop action"""
+    su = gs.current_unit()
+    if not su:
+        return
+
+    actions = ["Use", "Equip", "Give", "Drop"]
+    action = actions[gs.item_action_index % len(actions)]
+
+    if action == "Use":
+        # Show item list for use
+        inv = getattr(su, "inventory", []) or []
+        if not inv:
+            gs.message = "No items."
+            gs.phase = "menu"
+            return
+
+        gs.phase = "item_select"
+        gs.item_index = 0
+        gs.item_key = None
+        gs.message = "Use which item? (↑/↓), Enter to select, ESC to go back."
+
+    elif action == "Equip":
+        # Show weapon selection menu
+        from .items import get_item_profile
+        inv = getattr(su, "inventory", []) or []
+        weapons = []
+        for item_key in inv:
+            prof = get_item_profile(item_key)
+            if prof.get("type") == "weapon":
+                weapons.append(item_key)
+
+        if not weapons:
+            gs.message = f"{su.name} has no weapons to equip."
+            gs.phase = "menu"
+            return
+
+        gs.phase = "equip_weapon_select"
+        gs.item_index = 0
+        gs.equip_weapon_options = weapons + ["None"]
+        gs.message = "Equip which weapon? (↑/↓), Enter to select, ESC to go back."
+
+    elif action == "Give":
+        # Show item list for giving
+        inv = getattr(su, "inventory", []) or []
+        if not inv:
+            gs.message = "No items."
+            gs.phase = "menu"
+            return
+
+        gs.phase = "item_select_give"
+        gs.item_index = 0
+        gs.item_key = None
+        gs.message = "Give which item? (↑/↓), Enter to select, ESC to go back."
+
+    elif action == "Drop":
+        # Show item list for dropping
+        inv = getattr(su, "inventory", []) or []
+        if not inv:
+            gs.message = "No items."
+            gs.phase = "menu"
+            return
+
+        gs.phase = "item_select_drop"
+        gs.item_index = 0
+        gs.item_key = None
+        gs.message = "Drop which item? (↑/↓), Enter to select, ESC to go back."
+
 def cancel_to_menu(gs: GameState):
     gs.attack_area = []
+    gs.phase = "menu"
+    gs.message = "Choose: Stay / Attack / Item / Magic"
+
+def cancel_item_action_to_menu(gs: GameState):
+    """Cancel from item action select back to menu"""
     gs.phase = "menu"
     gs.message = "Choose: Stay / Attack / Item / Magic"
 
@@ -559,6 +632,14 @@ def cancel_item_to_menu(gs: GameState):
     gs.target_index = 0
     gs.phase = "menu"
     gs.message = "Choose: Stay / Attack / Item / Magic"
+
+def cancel_item_to_action(gs: GameState):
+    """Cancel from item selection back to action menu"""
+    gs.item_key = None
+    gs.target_positions = []
+    gs.target_index = 0
+    gs.phase = "item_action_select"
+    gs.message = "What to do? (↑/↓), Enter to select, ESC to go back."
 
 
 def cancel_menu_to_move(gs: GameState):
@@ -595,6 +676,160 @@ def cancel_spell_to_menu(gs: GameState):
     gs.target_index = 0
     gs.phase = "menu"
     gs.message = "Choose: Stay / Attack / Item / Magic"
+
+
+def equip_weapon_confirm(gs: GameState):
+    """Handle weapon equipping in battle"""
+    su = gs.current_unit()
+    if not su or not hasattr(gs, 'equip_weapon_options'):
+        return
+
+    selected = gs.equip_weapon_options[gs.item_index % len(gs.equip_weapon_options)]
+
+    if selected == "None":
+        # Unequip
+        from .equipment import unequip_weapon
+        success, msg = unequip_weapon(su)
+        gs.message = msg
+    else:
+        # Equip weapon
+        from .equipment import equip_weapon, get_stat_delta
+        delta = get_stat_delta(su, selected)
+        success, msg = equip_weapon(su, selected)
+
+        # Enhanced message with stat deltas
+        if success and delta:
+            delta_parts = []
+            for stat, change in delta.items():
+                if change > 0:
+                    delta_parts.append(f"{stat} +{change}")
+                elif change < 0:
+                    delta_parts.append(f"{stat} {change}")
+            if delta_parts:
+                msg += f" ({', '.join(delta_parts)})"
+
+        gs.message = msg
+
+    # Recalculate attack range since stats changed
+    gs.attack_area = compute_attack_area(gs, su)
+
+    # Return to menu
+    gs.phase = "menu"
+
+
+def item_select_give_confirm(gs: GameState):
+    """Handle item selection for Give action - show adjacent allies"""
+    su = gs.current_unit()
+    if not su:
+        return
+
+    # Get stacks and selected item
+    from collections import Counter
+    inv = getattr(su, "inventory", []) or []
+    stacks = list(Counter(inv).items())
+    if not stacks:
+        gs.message = "No items."
+        gs.phase = "menu"
+        return
+
+    item_key = stacks[gs.item_index % len(stacks)][0]
+    gs.item_key = item_key
+
+    # Find adjacent allies
+    adjacent_allies = []
+    for dx, dy in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
+        nx, ny = su.x + dx, su.y + dy
+        ally = gs.unit_at(nx, ny)
+        if ally and ally.team == su.team and ally.uid != su.uid and ally.alive:
+            adjacent_allies.append((nx, ny))
+
+    if not adjacent_allies:
+        gs.message = "No allies adjacent to give item to."
+        gs.phase = "menu"
+        return
+
+    gs.phase = "give_target_select"
+    gs.target_positions = adjacent_allies
+    gs.target_index = 0
+    from .items import get_item_name
+    gs.message = f"Give {get_item_name(item_key)} to whom? Enter to confirm, ESC to cancel."
+
+
+def give_item_confirm(gs: GameState):
+    """Confirm giving item to selected ally"""
+    su = gs.current_unit()
+    if not su or not gs.target_positions or not gs.item_key:
+        return
+
+    tx, ty = gs.target_positions[gs.target_index]
+    target = gs.unit_at(tx, ty)
+    if not target:
+        gs.message = "Target invalid."
+        gs.phase = "menu"
+        return
+
+    # Check if target has room
+    target_inv = getattr(target, "inventory", []) or []
+    from .models import MAX_INVENTORY_SIZE
+    if len(target_inv) >= MAX_INVENTORY_SIZE:
+        gs.message = f"{target.name}'s inventory is full!"
+        gs.phase = "menu"
+        return
+
+    # Give item
+    user_inv = getattr(su, "inventory", []) or []
+    if gs.item_key in user_inv:
+        user_inv.remove(gs.item_key)
+        target_inv.append(gs.item_key)
+
+        # Check if we gave away equipped weapon
+        if getattr(su, "equipped_weapon", None) == gs.item_key:
+            from .equipment import unequip_weapon
+            unequip_weapon(su)
+
+        from .items import get_item_name
+        gs.message = f"Gave {get_item_name(gs.item_key)} to {target.name}."
+    else:
+        gs.message = "Item not found."
+
+    gs.item_key = None
+    gs.phase = "menu"
+
+
+def item_select_drop_confirm(gs: GameState):
+    """Handle item selection for Drop action"""
+    su = gs.current_unit()
+    if not su:
+        return
+
+    # Get stacks and selected item
+    from collections import Counter
+    inv = getattr(su, "inventory", []) or []
+    stacks = list(Counter(inv).items())
+    if not stacks:
+        gs.message = "No items."
+        gs.phase = "menu"
+        return
+
+    item_key = stacks[gs.item_index % len(stacks)][0]
+
+    # Drop item
+    if item_key in inv:
+        inv.remove(item_key)
+
+        # Check if we dropped equipped weapon
+        if getattr(su, "equipped_weapon", None) == item_key:
+            from .equipment import unequip_weapon
+            unequip_weapon(su)
+            # Recalculate attack range since stats changed
+            gs.attack_area = compute_attack_area(gs, su)
+
+        from .items import get_item_name
+        gs.message = f"Dropped {get_item_name(item_key)}."
+    else:
+        gs.message = "Item not found."
+
+    gs.phase = "menu"
 
 
 def perform_attack(gs: GameState):

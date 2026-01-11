@@ -12,7 +12,10 @@ from ..engine import (
     perform_attack, end_unit_action, Grid, TERRAIN,
     apply_item_effect, get_item_name, cancel_item_to_menu, compute_item_targets,
     compute_spell_targets, apply_spell_effect, get_spell_name, cancel_spell_to_menu,
-    get_spell_profile
+    get_spell_profile,
+    item_action_confirm, cancel_item_action_to_menu, cancel_item_to_action,
+    equip_weapon_confirm, item_select_give_confirm, give_item_confirm,
+    item_select_drop_confirm
 )
 from ..engine.saveio import save_profile, load_profile, list_profiles
 
@@ -1640,6 +1643,106 @@ class BattleScene:
             text = self.font_big.render(label, True, color)
             surf.blit(text, (panel_x + 28, y))
 
+    def draw_item_action_menu(self, surf):
+        """Draw Use/Equip/Give/Drop action menu"""
+        if self.gs.phase != "item_action_select":
+            return
+
+        panel_w = 200
+        panel_h = 4 * 30 + 40
+        panel_x = (self.BASE_W - panel_w) // 2
+        panel_y = (self.BASE_H - panel_h) // 2
+
+        pygame.draw.rect(surf, MENU_BG, (panel_x, panel_y, panel_w, panel_h))
+        pygame.draw.rect(surf, (55, 55, 65), (panel_x, panel_y, panel_w, 28))
+
+        header = "Item Action"
+        surf.blit(self.font_big.render(header, True, WHITE), (panel_x + 10, panel_y + 4))
+
+        actions = ["Use", "Equip", "Give", "Drop"]
+        start_y = panel_y + 34
+        for i, action in enumerate(actions):
+            y = start_y + i * 30
+            selected = (i == self.gs.item_action_index)
+
+            if selected:
+                sel_rect = pygame.Rect(panel_x + 6, y - 2, panel_w - 12, 26)
+                pygame.draw.rect(surf, MENU_SEL_BG, sel_rect)
+
+            color = MENU_HILITE if selected else WHITE
+            text = self.font_big.render(action, True, color)
+            surf.blit(text, (panel_x + 20, y))
+
+    def draw_equip_weapon_menu(self, surf):
+        """Draw weapon selection menu with stat preview"""
+        if self.gs.phase != "equip_weapon_select":
+            return
+
+        u = self.gs.current_unit()
+        if not u or not hasattr(self.gs, 'equip_weapon_options'):
+            return
+
+        from ..engine.equipment import get_stat_delta
+
+        panel_w = 450
+        options = self.gs.equip_weapon_options
+        visible = min(len(options), 6)
+        panel_h = 34 + UI_PADDING + visible * 35 + UI_PADDING
+
+        panel_x, panel_y = 10, self.ui_y + 10
+
+        pygame.draw.rect(surf, MENU_BG, (panel_x, panel_y, panel_w, panel_h))
+        pygame.draw.rect(surf, (55, 55, 65), (panel_x, panel_y, panel_w, 28))
+
+        header = f"{u.name}: Equip which weapon?"
+        surf.blit(self.font_big.render(header, True, WHITE), (panel_x + 10, panel_y + 4))
+
+        idx = self.gs.item_index % len(options)
+        start_y = panel_y + 34 + UI_PADDING
+
+        for i, weapon_key in enumerate(options[:visible]):
+            y = start_y + i * 35
+            selected = (i == idx)
+            is_equipped = (weapon_key == getattr(u, "equipped_weapon", None))
+
+            if selected:
+                sel_rect = pygame.Rect(panel_x + 6, y - 2, panel_w - 12, 32)
+                pygame.draw.rect(surf, MENU_SEL_BG, sel_rect)
+                px = panel_x + 12
+                py = y + 16
+                pygame.draw.polygon(surf, WHITE, [(px, py), (px + 10, py - 6), (px + 10, py + 6)])
+
+            # Display name
+            if weapon_key == "None":
+                display_name = "None (Unequip)"
+            else:
+                prof = get_item_profile(weapon_key)
+                display_name = prof.get("name", weapon_key)
+                if is_equipped:
+                    display_name = f"[E] {display_name}"
+
+            color = MENU_HILITE if selected else WHITE
+            text = self.font_big.render(display_name, True, color)
+            surf.blit(text, (panel_x + 28, y))
+
+            # Show stat delta for selected weapon
+            if selected:
+                delta = get_stat_delta(u, weapon_key if weapon_key != "None" else None)
+                delta_x = panel_x + 250
+                for stat in ["attack", "defense"]:
+                    change = delta.get(stat, 0)
+                    if change != 0:
+                        if change > 0:
+                            delta_text = f"{stat.capitalize()}: +{change}"
+                            delta_color = (100, 255, 100)
+                        else:
+                            delta_text = f"{stat.capitalize()}: {change}"
+                            delta_color = (255, 100, 100)
+
+                        text = self.font.render(delta_text, True, delta_color)
+                        surf.blit(text, (delta_x, y + 2))
+                        delta_x += 100
+
     def draw_spell_menu(self, surf):
         """Draw spell family selection menu."""
         if self.gs.phase != "spell_select":
@@ -2055,6 +2158,16 @@ class BattleScene:
             do_move_or_open_menu(self.gs)
         elif self.gs.phase == "menu":
             menu_confirm(self.gs)
+        elif self.gs.phase == "item_action_select":
+            item_action_confirm(self.gs)
+        elif self.gs.phase == "equip_weapon_select":
+            equip_weapon_confirm(self.gs)
+        elif self.gs.phase == "item_select_give":
+            item_select_give_confirm(self.gs)
+        elif self.gs.phase == "give_target_select":
+            give_item_confirm(self.gs)
+        elif self.gs.phase == "item_select_drop":
+            item_select_drop_confirm(self.gs)
         elif self.gs.phase == "item_select":
             su = self.gs.current_unit()
             stacks = self._inventory_stacks(su)
@@ -2365,7 +2478,7 @@ class BattleScene:
                             pass
 
                     # --- Target selection ---
-                    if self.gs.phase in ("target_select", "item_target_select", "spell_target_select"):
+                    if self.gs.phase in ("target_select", "item_target_select", "spell_target_select", "give_target_select"):
                         if event.key == pygame.K_LEFT and self.gs.target_positions:
                             self.gs.target_index = (self.gs.target_index - 1) % len(self.gs.target_positions)
                         elif event.key == pygame.K_RIGHT and self.gs.target_positions:
@@ -2377,6 +2490,8 @@ class BattleScene:
                                 cancel_item_to_menu(self.gs)
                             elif self.gs.phase == "spell_target_select":
                                 cancel_spell_to_menu(self.gs)
+                            elif self.gs.phase == "give_target_select":
+                                cancel_item_to_action(self.gs)
                             else:
                                 cancel_to_menu(self.gs)
                         continue
@@ -2389,7 +2504,12 @@ class BattleScene:
                     elif event.key == pygame.K_UP:
                         if self.gs.phase == "menu":
                             self.gs.menu_index = (self.gs.menu_index - 1) % len(MENU_ITEMS)
-                        elif self.gs.phase == "item_select":
+                        elif self.gs.phase == "item_action_select":
+                            self.gs.item_action_index = (self.gs.item_action_index - 1) % 4  # Use/Equip/Give/Drop
+                        elif self.gs.phase == "equip_weapon_select":
+                            if hasattr(self.gs, 'equip_weapon_options') and self.gs.equip_weapon_options:
+                                self.gs.item_index = (self.gs.item_index - 1) % len(self.gs.equip_weapon_options)
+                        elif self.gs.phase in ("item_select", "item_select_give", "item_select_drop"):
                             su = self.gs.current_unit()
                             stacks = self._inventory_stacks(su)
                             if stacks:
@@ -2413,7 +2533,12 @@ class BattleScene:
                     elif event.key == pygame.K_DOWN:
                         if self.gs.phase == "menu":
                             self.gs.menu_index = (self.gs.menu_index + 1) % len(MENU_ITEMS)
-                        elif self.gs.phase == "item_select":
+                        elif self.gs.phase == "item_action_select":
+                            self.gs.item_action_index = (self.gs.item_action_index + 1) % 4  # Use/Equip/Give/Drop
+                        elif self.gs.phase == "equip_weapon_select":
+                            if hasattr(self.gs, 'equip_weapon_options') and self.gs.equip_weapon_options:
+                                self.gs.item_index = (self.gs.item_index + 1) % len(self.gs.equip_weapon_options)
+                        elif self.gs.phase in ("item_select", "item_select_give", "item_select_drop"):
                             su = self.gs.current_unit()
                             stacks = self._inventory_stacks(su)
                             if stacks:
@@ -2436,9 +2561,12 @@ class BattleScene:
                             self.move_cursor(0, 1)
 
                     elif event.key == pygame.K_ESCAPE:
-                        if self.gs.phase == "item_select":
-                            self.gs.phase = "menu"
-                            self.gs.message = "Choose: Stay / Attack / Item / Magic"
+                        if self.gs.phase == "item_action_select":
+                            cancel_item_action_to_menu(self.gs)
+                        elif self.gs.phase == "equip_weapon_select":
+                            cancel_item_to_action(self.gs)
+                        elif self.gs.phase in ("item_select", "item_select_give", "item_select_drop"):
+                            cancel_item_to_action(self.gs)
                         elif self.gs.phase == "spell_level_select":
                             # Go back to family selection
                             self.gs.phase = "spell_select"
@@ -2630,7 +2758,9 @@ class BattleScene:
             self.draw_ui_bar(self.canvas)
             self.draw_inspect_panel(self.canvas)
             self.draw_menu(self.canvas)
+            self.draw_item_action_menu(self.canvas)
             self.draw_item_menu(self.canvas)
+            self.draw_equip_weapon_menu(self.canvas)
             self.draw_spell_menu(self.canvas)
             self.draw_spell_level_menu(self.canvas)
             self.draw_message_box(self.canvas)
