@@ -23,6 +23,16 @@
     "fx": null,
     "target": "enemy"
   },
+  "middle_sword": {
+    "name": "Middle Sword",
+    "type": "weapon",
+    "weapon_type": "sword",
+    "allowed_classes": ["Swd", "Warrior"],
+    "dists": [1],
+    "bonuses": {"attack": 5, "defense": 1, "agility": 0, "move": 0},
+    "fx": null,
+    "target": "enemy"
+  },
   "wooden_staff": {
     "name": "Wooden Staff",
     "type": "weapon",

@@ -790,8 +790,20 @@ class OverworldScene:
         self.menu_index = 0
 
     def _handle_item_action(self):
-        """Handle Use/Give/Drop/Equip action"""
-        actions = ["Use", "Give", "Drop", "Equip"]
+        """Handle Use/Give/Drop/Equip/Unequip action"""
+        # Build same action list as draw function
+        from ..engine.items import get_item_profile
+        prof = get_item_profile(self.selected_item)
+        is_weapon = prof.get("type") == "weapon"
+        is_equipped = (self.selected_item == getattr(self.selected_char, "equipped_weapon", None))
+
+        actions = ["Use", "Give", "Drop"]
+        if is_weapon:
+            if is_equipped:
+                actions.append("Unequip")
+            else:
+                actions.append("Equip")
+
         action = actions[self.menu_index]
 
         if action == "Use":
@@ -802,7 +814,7 @@ class OverworldScene:
             self.char_index = 0
         elif action == "Drop":
             self._drop_item()
-        elif action == "Equip":
+        elif action == "Equip" or action == "Unequip":
             self._equip_item()
 
     def _handle_spell_select(self):
@@ -1028,8 +1040,57 @@ class OverworldScene:
             self.phase = "explore"
 
     def _equip_item(self):
-        """Equip selected item (stub for now)"""
-        self._show_message("Equip not yet implemented.")
+        """Equip or unequip selected weapon"""
+        from ..engine.equipment import can_equip_weapon, equip_weapon, unequip_weapon, get_stat_delta
+        from ..engine.items import get_item_profile, get_item_name
+
+        if not self.selected_char or not self.selected_item:
+            self.phase = "explore"
+            return
+
+        prof = get_item_profile(self.selected_item)
+
+        # Check if item is a weapon
+        if prof.get("type") != "weapon":
+            self._show_message("This item cannot be equipped.")
+            self.previous_phase = "explore"
+            return
+
+        # Check if already equipped - if so, unequip
+        if self.selected_char.equipped_weapon == self.selected_item:
+            success, msg = unequip_weapon(self.selected_char)
+            self._show_message(msg)
+            self._save_state()
+            self.previous_phase = "explore"
+            return
+
+        # Check class restrictions
+        can_equip, reason = can_equip_weapon(self.selected_char, self.selected_item)
+        if not can_equip:
+            self._show_message(reason)
+            self.previous_phase = "explore"
+            return
+
+        # Get stat preview
+        delta = get_stat_delta(self.selected_char, self.selected_item)
+
+        # Equip the weapon
+        success, msg = equip_weapon(self.selected_char, self.selected_item)
+
+        # Enhanced message with stat deltas
+        if success and delta:
+            delta_parts = []
+            for stat, change in delta.items():
+                if change > 0:
+                    delta_parts.append(f"{stat.capitalize()} +{change}")
+                elif change < 0:
+                    delta_parts.append(f"{stat.capitalize()} {change}")
+
+            if delta_parts:
+                msg += f" ({', '.join(delta_parts)})"
+
+        self._show_message(msg)
+        self._save_state()
         self.previous_phase = "explore"
 
     def _cast_spell(self, spell_key: str):
@@ -1379,6 +1440,12 @@ class OverworldScene:
         items_list = list(item_counts.items())
 
         for i, (item_key, count) in enumerate(items_list):
+            # Check if weapon and if equipped
+            from ..engine.items import get_item_profile
+            prof = get_item_profile(item_key)
+            is_weapon = prof.get("type") == "weapon"
+            is_equipped = (item_key == getattr(self.selected_char, "equipped_weapon", None))
+
             if i == self.item_index:
                 color = HIGHLIGHT
                 # Show description or count
@@ -1388,7 +1455,12 @@ class OverworldScene:
             else:
                 color = TEXT_COLOR
 
-            text = f"{get_item_name(item_key)} x{count}"
+            # Add visual indicator prefix
+            prefix = ""
+            if is_weapon:
+                prefix = "[E] " if is_equipped else "[W] "
+
+            text = f"{prefix}{get_item_name(item_key)} x{count}"
             item_text = self.font.render(text, True, color)
             surf.blit(item_text, (menu_x + 40, y_offset))
 
@@ -1407,7 +1479,20 @@ class OverworldScene:
         pygame.draw.rect(surf, UI_BG, menu_rect)
         pygame.draw.rect(surf, WHITE, menu_rect, 2)
 
-        actions = ["Use", "Give", "Drop", "Equip"]
+        # Determine if selected item is a weapon and if it's equipped
+        from ..engine.items import get_item_profile
+        prof = get_item_profile(self.selected_item)
+        is_weapon = prof.get("type") == "weapon"
+        is_equipped = (self.selected_item == getattr(self.selected_char, "equipped_weapon", None))
+
+        # Build action list
+        actions = ["Use", "Give", "Drop"]
+        if is_weapon:
+            if is_equipped:
+                actions.append("Unequip")
+            else:
+                actions.append("Equip")
+
         for i, action in enumerate(actions):
             y = menu_y + 10 + i * 30
             color = HIGHLIGHT if i == self.menu_index else TEXT_COLOR
@@ -1547,11 +1632,21 @@ class OverworldScene:
 
         inventory = getattr(unit, "inventory", [])
         from collections import Counter
-        from ..engine.items import get_item_name
+        from ..engine.items import get_item_name, get_item_profile
         item_counts = Counter(inventory)
 
         for item_key, count in item_counts.items():
-            item_text = self.font.render(f"{get_item_name(item_key)} x{count}", True, TEXT_COLOR)
+            # Check if weapon and if equipped
+            prof = get_item_profile(item_key)
+            is_weapon = prof.get("type") == "weapon"
+            is_equipped = (item_key == getattr(unit, "equipped_weapon", None))
+
+            # Build display string with markers
+            prefix = ""
+            if is_weapon:
+                prefix = "[E] " if is_equipped else "[W] "
+
+            item_text = self.font.render(f"{prefix}{get_item_name(item_key)} x{count}", True, TEXT_COLOR)
             surf.blit(item_text, (items_x, items_y))
             items_y += 25
 

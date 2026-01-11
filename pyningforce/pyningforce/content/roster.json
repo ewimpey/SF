@@ -12,7 +12,7 @@
       "max_hp": 15,
       "max_mp": 0
     },
-    "inventory": ["wooden_sword", "medical_herb", "medical_herb"],
+    "inventory": ["wooden_sword", "middle_sword", "medical_herb", "medical_herb"],
     "move_modes": ["ground"],
     "growth": { "hp": 0.55, "attack": 0.45, "defense": 0.35 },
     "start_level": 1
