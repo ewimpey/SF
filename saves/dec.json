@@ -8,6 +8,7 @@
       2,
       2
     ],
+    "current_area": "village",
     "recruited": [],
     "gold": 100
   },
@@ -20,8 +21,8 @@
         "class_name": "Swd",
         "sprite": "will",
         "fx": null,
-        "x": 1,
-        "y": 1,
+        "x": 0,
+        "y": 0,
         "alive": true,
         "level": 1,
         "exp": 0,
@@ -37,8 +38,9 @@
         "base_defense": 7,
         "base_agility": 6,
         "base_move": 7,
-        "weapon": "wooden_sword",
+        "equipped_weapon": "wooden_sword",
         "inventory": [
+          "wooden_sword",
           "medical_herb",
           "medical_herb"
         ],
@@ -63,8 +65,8 @@
         "class_name": "Warrior",
         "sprite": "jeremy",
         "fx": "slash",
-        "x": 1,
-        "y": 3,
+        "x": 0,
+        "y": 0,
         "alive": true,
         "level": 1,
         "exp": 0,
@@ -80,8 +82,10 @@
         "base_defense": 8,
         "base_agility": 5,
         "base_move": 6,
-        "weapon": "short_axe",
-        "inventory": [],
+        "equipped_weapon": "short_axe",
+        "inventory": [
+          "short_axe"
+        ],
         "spells": [],
         "spell_families": {},
         "spell_learns": {},
@@ -103,8 +107,8 @@
         "class_name": "Knight",
         "sprite": "steven",
         "fx": null,
-        "x": 2,
-        "y": 2,
+        "x": 0,
+        "y": 0,
         "alive": true,
         "level": 1,
         "exp": 0,
@@ -120,8 +124,10 @@
         "base_defense": 7,
         "base_agility": 7,
         "base_move": 6,
-        "weapon": "spear",
-        "inventory": [],
+        "equipped_weapon": "spear",
+        "inventory": [
+          "spear"
+        ],
         "spells": [],
         "spell_families": {},
         "spell_learns": {},
@@ -143,8 +149,8 @@
         "class_name": "Healer",
         "sprite": "ana",
         "fx": null,
-        "x": 1,
-        "y": 5,
+        "x": 0,
+        "y": 0,
         "alive": true,
         "level": 1,
         "exp": 0,
@@ -160,8 +166,10 @@
         "base_defense": 6,
         "base_agility": 6,
         "base_move": 5,
-        "weapon": "wooden_staff",
-        "inventory": [],
+        "equipped_weapon": "wooden_staff",
+        "inventory": [
+          "wooden_staff"
+        ],
         "spells": [
           "heal"
         ],
@@ -194,8 +202,8 @@
         "class_name": "Archer",
         "sprite": "jake",
         "fx": "arrow",
-        "x": 2,
-        "y": 1,
+        "x": 0,
+        "y": 0,
         "alive": true,
         "level": 1,
         "exp": 0,
@@ -211,8 +219,10 @@
         "base_defense": 5,
         "base_agility": 7,
         "base_move": 6,
-        "weapon": "wooden_bow",
-        "inventory": [],
+        "equipped_weapon": "wooden_bow",
+        "inventory": [
+          "wooden_bow"
+        ],
         "spells": [],
         "spell_families": {},
         "spell_learns": {},

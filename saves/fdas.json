@@ -1,48 +1,46 @@
 {
   "version": 1,
-  "profile": "FAT",
+  "profile": "fdas",
   "campaign": {
     "chapter0_index": 0,
-    "accomplished": {
-      "battle_01": true
-    },
+    "accomplished": {},
     "overworld_position": [
-      8,
-      3
+      1,
+      0
     ],
-    "recruited": [
-      "red_robin_npc"
-    ],
-    "gold": 55
+    "recruited": [],
+    "gold": 100
   },
   "profile_roster": {
     "units": [
       {
-        "id": "u0011",
+        "id": "unit_0",
         "team": "blue",
         "name": "Will",
         "class_name": "Swd",
         "sprite": "will",
         "fx": null,
-        "x": 7,
-        "y": 11,
+        "x": 0,
+        "y": 0,
         "alive": true,
-        "level": 4,
-        "exp": 52,
-        "hp": 16,
+        "level": 1,
+        "exp": 0,
+        "hp": 15,
         "mp": 0,
-        "max_hp": 16,
+        "max_hp": 15,
         "max_mp": 0,
         "attack": 11,
-        "defense": 8,
+        "defense": 7,
         "agility": 6,
         "move": 7,
         "base_attack": 8,
         "base_defense": 7,
         "base_agility": 6,
         "base_move": 7,
-        "weapon": "wooden_sword",
+        "equipped_weapon": "wooden_sword",
         "inventory": [
+          "wooden_sword",
+          "middle_sword",
           "medical_herb",
           "medical_herb"
         ],
@@ -56,25 +54,27 @@
           "hp": 0.55,
           "attack": 0.45,
           "defense": 0.35
-        }
+        },
+        "stat_modifiers": {},
+        "status_effects": []
       },
       {
-        "id": "u0012",
+        "id": "unit_1",
         "team": "blue",
         "name": "Jeremy",
         "class_name": "Warrior",
         "sprite": "jeremy",
         "fx": "slash",
-        "x": 10,
-        "y": 11,
+        "x": 0,
+        "y": 0,
         "alive": true,
-        "level": 5,
-        "exp": 77,
-        "hp": 17,
+        "level": 1,
+        "exp": 0,
+        "hp": 15,
         "mp": 0,
-        "max_hp": 17,
+        "max_hp": 15,
         "max_mp": 0,
-        "attack": 14,
+        "attack": 13,
         "defense": 8,
         "agility": 5,
         "move": 6,
@@ -82,8 +82,10 @@
         "base_defense": 8,
         "base_agility": 5,
         "base_move": 6,
-        "weapon": "short_axe",
-        "inventory": [],
+        "equipped_weapon": "short_axe",
+        "inventory": [
+          "short_axe"
+        ],
         "spells": [],
         "spell_families": {},
         "spell_learns": {},
@@ -94,34 +96,38 @@
           "hp": 0.55,
           "attack": 0.45,
           "defense": 0.35
-        }
+        },
+        "stat_modifiers": {},
+        "status_effects": []
       },
       {
-        "id": "u0013",
+        "id": "unit_2",
         "team": "blue",
         "name": "Steven",
         "class_name": "Knight",
         "sprite": "steven",
         "fx": null,
-        "x": 6,
-        "y": 11,
+        "x": 0,
+        "y": 0,
         "alive": true,
-        "level": 5,
-        "exp": 13,
+        "level": 1,
+        "exp": 0,
         "hp": 18,
         "mp": 0,
-        "max_hp": 20,
+        "max_hp": 18,
         "max_mp": 0,
-        "attack": 10,
-        "defense": 8,
+        "attack": 9,
+        "defense": 7,
         "agility": 7,
         "move": 6,
         "base_attack": 7,
         "base_defense": 7,
         "base_agility": 7,
         "base_move": 6,
-        "weapon": "spear",
-        "inventory": [],
+        "equipped_weapon": "spear",
+        "inventory": [
+          "spear"
+        ],
         "spells": [],
         "spell_families": {},
         "spell_learns": {},
@@ -132,22 +138,24 @@
           "hp": 0.55,
           "attack": 0.45,
           "defense": 0.35
-        }
+        },
+        "stat_modifiers": {},
+        "status_effects": []
       },
       {
-        "id": "u0014",
+        "id": "unit_3",
         "team": "blue",
         "name": "Ana",
         "class_name": "Healer",
         "sprite": "ana",
         "fx": null,
-        "x": 11,
-        "y": 10,
+        "x": 0,
+        "y": 0,
         "alive": true,
-        "level": 2,
-        "exp": 27,
+        "level": 1,
+        "exp": 0,
         "hp": 12,
-        "mp": 2,
+        "mp": 18,
         "max_hp": 12,
         "max_mp": 18,
         "attack": 6,
@@ -158,17 +166,17 @@
         "base_defense": 6,
         "base_agility": 6,
         "base_move": 5,
-        "weapon": "wooden_staff",
-        "inventory": [],
+        "equipped_weapon": "wooden_staff",
+        "inventory": [
+          "wooden_staff"
+        ],
         "spells": [
-          "heal",
-          "heal2"
+          "heal"
         ],
         "spell_families": {
           "heal": {
             "unlocked_levels": [
-              1,
-              2
+              1
             ]
           }
         },
@@ -183,57 +191,51 @@
         "move_modes": [
           "ground"
         ],
-        "growth": {}
+        "growth": {},
+        "stat_modifiers": {},
+        "status_effects": []
       },
       {
-        "id": "u0015",
+        "id": "unit_4",
         "team": "blue",
-        "name": "Red Robin",
-        "class_name": "Birdman",
-        "sprite": "red_robin",
-        "fx": "flame-slash",
-        "x": 9,
-        "y": 10,
+        "name": "Jake",
+        "class_name": "Archer",
+        "sprite": "jake",
+        "fx": "arrow",
+        "x": 0,
+        "y": 0,
         "alive": true,
-        "level": 5,
-        "exp": 59,
-        "hp": 20,
-        "mp": 8,
-        "max_hp": 20,
-        "max_mp": 10,
-        "attack": 18,
-        "defense": 12,
+        "level": 1,
+        "exp": 0,
+        "hp": 13,
+        "mp": 0,
+        "max_hp": 13,
+        "max_mp": 0,
+        "attack": 8,
+        "defense": 5,
         "agility": 7,
-        "move": 7,
-        "base_attack": 14,
-        "base_defense": 10,
+        "move": 6,
+        "base_attack": 6,
+        "base_defense": 5,
         "base_agility": 7,
-        "base_move": 7,
-        "weapon": "blazing_rod",
+        "base_move": 6,
+        "equipped_weapon": "wooden_bow",
         "inventory": [
-          "medical_herb"
+          "wooden_bow"
         ],
-        "spells": [
-          "blaze",
-          "blaze2"
-        ],
-        "spell_families": {
-          "blaze": {
-            "unlocked_levels": [
-              1,
-              2
-            ]
-          }
-        },
+        "spells": [],
+        "spell_families": {},
         "spell_learns": {},
         "move_modes": [
-          "air"
+          "ground"
         ],
         "growth": {
           "hp": 0.55,
           "attack": 0.45,
           "defense": 0.35
-        }
+        },
+        "stat_modifiers": {},
+        "status_effects": []
       }
     ]
   }

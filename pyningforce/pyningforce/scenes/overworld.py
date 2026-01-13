@@ -76,7 +76,8 @@ class OverworldScene:
         # Load map data based on current area
         area_to_map = {
             "village": "village.json",
-            "field": "overworld_ch0.json"
+            "field": "overworld_ch0.json",
+            "test_village": "ch0-village.tmx"  # TMX test map
         }
         self.map_name = area_to_map.get(self.current_area, "village.json")
         self.map_data = self._load_map_json(self.map_name)
@@ -235,13 +236,24 @@ class OverworldScene:
         return img
 
     def _load_map_json(self, map_name: str) -> dict:
-        """Load map JSON from content/maps/"""
+        """Load map from JSON or TMX file"""
         try:
             path = files("pyningforce.content.maps").joinpath(map_name)
-            with path.open("r", encoding="utf-8") as f:
-                return json.load(f)
+
+            # Detect file type
+            if map_name.endswith(".tmx"):
+                # Load TMX map
+                from ..loaders.tmx_loader import load_tmx_map
+                mapping_path = files("pyningforce.content.tilesets").joinpath("tileset_mapping.json")
+                return load_tmx_map(str(path), str(mapping_path))
+            else:
+                # Load JSON map (existing behavior)
+                with path.open("r", encoding="utf-8") as f:
+                    return json.load(f)
         except Exception as e:
             print(f"Error loading {map_name}: {e}")
+            import traceback
+            traceback.print_exc()
             # Return minimal fallback
             return {
                 "w": 12,
@@ -328,7 +340,8 @@ class OverworldScene:
         # Map area names to map files
         area_to_map = {
             "village": "village.json",
-            "field": "overworld_ch0.json"
+            "field": "overworld_ch0.json",
+            "test_village": "ch0-village.tmx"  # TMX test map
         }
         self.map_name = area_to_map.get(area_name, "village.json")
 

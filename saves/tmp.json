@@ -5,8 +5,8 @@
     "chapter0_index": 0,
     "accomplished": {},
     "overworld_position": [
-      6,
-      7
+      9,
+      3
     ],
     "recruited": [],
     "gold": 100
@@ -37,7 +37,7 @@
         "base_defense": 7,
         "base_agility": 6,
         "base_move": 7,
-        "weapon": null,
+        "equipped_weapon": null,
         "inventory": [
           "wooden_sword",
           "medical_herb",
@@ -81,7 +81,7 @@
         "base_defense": 8,
         "base_agility": 5,
         "base_move": 6,
-        "weapon": null,
+        "equipped_weapon": null,
         "inventory": [
           "short_axe"
         ],
@@ -123,7 +123,7 @@
         "base_defense": 7,
         "base_agility": 7,
         "base_move": 6,
-        "weapon": null,
+        "equipped_weapon": null,
         "inventory": [
           "spear"
         ],
@@ -165,7 +165,7 @@
         "base_defense": 6,
         "base_agility": 6,
         "base_move": 5,
-        "weapon": null,
+        "equipped_weapon": null,
         "inventory": [
           "wooden_staff"
         ],
@@ -218,7 +218,7 @@
         "base_defense": 5,
         "base_agility": 7,
         "base_move": 6,
-        "weapon": null,
+        "equipped_weapon": null,
         "inventory": [
           "wooden_bow"
         ],

@@ -1,20 +1,21 @@
 {
   "version": 1,
-  "profile": "testingjake",
+  "profile": "ggg",
   "campaign": {
     "chapter0_index": 0,
     "accomplished": {},
     "overworld_position": [
-      2,
-      4
+      4,
+      1
     ],
+    "current_area": "village",
     "recruited": [],
-    "gold": 80
+    "gold": 100
   },
   "profile_roster": {
     "units": [
       {
-        "id": "u0007",
+        "id": "unit_0",
         "team": "blue",
         "name": "Will",
         "class_name": "Swd",
@@ -24,11 +25,11 @@
         "y": 0,
         "alive": true,
         "level": 1,
-        "exp": 28,
+        "exp": 0,
         "hp": 15,
-        "mp": 50,
+        "mp": 0,
         "max_hp": 15,
-        "max_mp": 50,
+        "max_mp": 0,
         "attack": 11,
         "defense": 7,
         "agility": 6,
@@ -37,29 +38,15 @@
         "base_defense": 7,
         "base_agility": 6,
         "base_move": 7,
-        "weapon": "wooden_sword",
+        "equipped_weapon": "wooden_sword",
         "inventory": [
+          "wooden_sword",
+          "middle_sword",
           "medical_herb",
           "medical_herb"
         ],
-        "spells": [
-          "boost",
-          "boost2",
-          "slow"
-        ],
-        "spell_families": {
-          "boost": {
-            "unlocked_levels": [
-              1,
-              2
-            ]
-          },
-          "slow": {
-            "unlocked_levels": [
-              1
-            ]
-          }
-        },
+        "spells": [],
+        "spell_families": {},
         "spell_learns": {},
         "move_modes": [
           "ground"
@@ -73,7 +60,7 @@
         "status_effects": []
       },
       {
-        "id": "u0008",
+        "id": "unit_1",
         "team": "blue",
         "name": "Jeremy",
         "class_name": "Warrior",
@@ -81,13 +68,13 @@
         "fx": "slash",
         "x": 0,
         "y": 0,
-        "alive": false,
-        "level": 3,
-        "exp": 22,
-        "hp": 16,
-        "mp": 50,
-        "max_hp": 16,
-        "max_mp": 50,
+        "alive": true,
+        "level": 1,
+        "exp": 0,
+        "hp": 15,
+        "mp": 0,
+        "max_hp": 15,
+        "max_mp": 0,
         "attack": 13,
         "defense": 8,
         "agility": 5,
@@ -96,36 +83,12 @@
         "base_defense": 8,
         "base_agility": 5,
         "base_move": 6,
-        "weapon": "short_axe",
-        "inventory": [],
-        "spells": [
-          "blaze",
-          "blaze2",
-          "freeze",
-          "freeze2",
-          "freeze3",
-          "aura"
+        "equipped_weapon": "short_axe",
+        "inventory": [
+          "short_axe"
         ],
-        "spell_families": {
-          "blaze": {
-            "unlocked_levels": [
-              1,
-              2
-            ]
-          },
-          "freeze": {
-            "unlocked_levels": [
-              1,
-              2,
-              3
-            ]
-          },
-          "aura": {
-            "unlocked_levels": [
-              1
-            ]
-          }
-        },
+        "spells": [],
+        "spell_families": {},
         "spell_learns": {},
         "move_modes": [
           "ground"
@@ -139,7 +102,7 @@
         "status_effects": []
       },
       {
-        "id": "u0009",
+        "id": "unit_2",
         "team": "blue",
         "name": "Steven",
         "class_name": "Knight",
@@ -147,13 +110,13 @@
         "fx": null,
         "x": 0,
         "y": 0,
-        "alive": false,
+        "alive": true,
         "level": 1,
-        "exp": 6,
+        "exp": 0,
         "hp": 18,
-        "mp": 50,
+        "mp": 0,
         "max_hp": 18,
-        "max_mp": 50,
+        "max_mp": 0,
         "attack": 9,
         "defense": 7,
         "agility": 7,
@@ -162,36 +125,12 @@
         "base_defense": 7,
         "base_agility": 7,
         "base_move": 6,
-        "weapon": "spear",
-        "inventory": [],
-        "spells": [
-          "poison",
-          "sleep",
-          "dispel",
-          "detox"
+        "equipped_weapon": "spear",
+        "inventory": [
+          "spear"
         ],
-        "spell_families": {
-          "poison": {
-            "unlocked_levels": [
-              1
-            ]
-          },
-          "sleep": {
-            "unlocked_levels": [
-              1
-            ]
-          },
-          "dispel": {
-            "unlocked_levels": [
-              1
-            ]
-          },
-          "detox": {
-            "unlocked_levels": [
-              1
-            ]
-          }
-        },
+        "spells": [],
+        "spell_families": {},
         "spell_learns": {},
         "move_modes": [
           "ground"
@@ -205,7 +144,7 @@
         "status_effects": []
       },
       {
-        "id": "u0010",
+        "id": "unit_3",
         "team": "blue",
         "name": "Ana",
         "class_name": "Healer",
@@ -215,7 +154,7 @@
         "y": 0,
         "alive": true,
         "level": 1,
-        "exp": 1,
+        "exp": 0,
         "hp": 12,
         "mp": 18,
         "max_hp": 12,
@@ -228,17 +167,17 @@
         "base_defense": 6,
         "base_agility": 6,
         "base_move": 5,
-        "weapon": "wooden_staff",
-        "inventory": [],
+        "equipped_weapon": "wooden_staff",
+        "inventory": [
+          "wooden_staff"
+        ],
         "spells": [
-          "heal",
-          "heal2"
+          "heal"
         ],
         "spell_families": {
           "heal": {
             "unlocked_levels": [
-              1,
-              2
+              1
             ]
           }
         },
@@ -258,7 +197,7 @@
         "status_effects": []
       },
       {
-        "id": "u0011",
+        "id": "unit_4",
         "team": "blue",
         "name": "Jake",
         "class_name": "Archer",
@@ -268,7 +207,7 @@
         "y": 0,
         "alive": true,
         "level": 1,
-        "exp": 20,
+        "exp": 0,
         "hp": 13,
         "mp": 0,
         "max_hp": 13,
@@ -281,8 +220,10 @@
         "base_defense": 5,
         "base_agility": 7,
         "base_move": 6,
-        "weapon": "wooden_bow",
-        "inventory": [],
+        "equipped_weapon": "wooden_bow",
+        "inventory": [
+          "wooden_bow"
+        ],
         "spells": [],
         "spell_families": {},
         "spell_learns": {},
