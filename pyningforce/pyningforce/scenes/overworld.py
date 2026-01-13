@@ -38,16 +38,7 @@ class OverworldScene:
         """
         self.profile = profile
 
-        # Load map data
-        self.map_name = "overworld_ch0.json"
-        self.map_data = self._load_map_json(self.map_name)
-
-        # Create grid from map data
-        tiles = self.map_data["tiles"]
-        self.grid = Grid(w=self.map_data["w"], h=self.map_data["h"], tiles=tiles)
-        self.cols, self.rows = self.grid.w, self.grid.h
-
-        # Load profile data
+        # Load profile data first to determine starting area
         new_profile = False
         try:
             self.profile_units, campaign, _ = load_profile(self.profile)
@@ -79,16 +70,33 @@ class OverworldScene:
         ow_pos = campaign.get("overworld_position")
         self.campaign = campaign  # Store full campaign for later updates
 
+        # Determine current area (default to village for new games)
+        self.current_area = campaign.get("current_area", "village")
+
+        # Load map data based on current area
+        area_to_map = {
+            "village": "village.json",
+            "field": "overworld_ch0.json"
+        }
+        self.map_name = area_to_map.get(self.current_area, "village.json")
+        self.map_data = self._load_map_json(self.map_name)
+
+        # Create grid from map data
+        tiles = self.map_data["tiles"]
+        self.grid = Grid(w=self.map_data["w"], h=self.map_data["h"], tiles=tiles)
+        self.cols, self.rows = self.grid.w, self.grid.h
+
         # Player position
         if ow_pos and isinstance(ow_pos, list) and len(ow_pos) == 2:
             self.player_pos = (int(ow_pos[0]), int(ow_pos[1]))
         else:
             # Use spawn from map
-            spawn = self.map_data.get("player_spawn", {"x": 6, "y": 7})
+            spawn = self.map_data.get("player_spawn", {"x": 5, "y": 6})
             self.player_pos = (spawn["x"], spawn["y"])
 
-        # Battle triggers
+        # Battle triggers and transitions
         self.battle_triggers = self.map_data.get("battle_triggers", [])
+        self.transitions = self.map_data.get("transitions", [])
 
         # Pygame setup - reuse existing window instead of creating new one
         self.window = pygame.display.get_surface()
@@ -305,6 +313,50 @@ class OverworldScene:
                 return trigger
         return None
 
+    def _get_transition_at_pos(self, x: int, y: int) -> Optional[dict]:
+        """Get area transition at position, if any"""
+        for transition in self.transitions:
+            if transition["x"] == x and transition["y"] == y:
+                return transition
+        return None
+
+    def _transition_to_area(self, area_name: str, spawn_pos: Tuple[int, int]):
+        """Transition to a different area"""
+        # Update current area
+        self.current_area = area_name
+
+        # Map area names to map files
+        area_to_map = {
+            "village": "village.json",
+            "field": "overworld_ch0.json"
+        }
+        self.map_name = area_to_map.get(area_name, "village.json")
+
+        # Load new map data
+        self.map_data = self._load_map_json(self.map_name)
+
+        # Update grid
+        tiles = self.map_data["tiles"]
+        self.grid = Grid(w=self.map_data["w"], h=self.map_data["h"], tiles=tiles)
+        self.cols, self.rows = self.grid.w, self.grid.h
+
+        # Update player position to spawn point
+        self.player_pos = spawn_pos
+
+        # Reload area-specific data
+        self.battle_triggers = self.map_data.get("battle_triggers", [])
+        self.transitions = self.map_data.get("transitions", [])
+        self.npcs = self._load_npcs_with_prerequisites()
+
+        # Reload decor for new area
+        self.decor = self.map_data.get("decor", [])
+
+        # Reset camera to follow player
+        self._center_camera()
+
+        # Save the transition
+        self._save_state()
+
     def _save_state(self):
         """Save current overworld state"""
         # Build minimal GameState for roster save
@@ -315,6 +367,7 @@ class OverworldScene:
             "chapter0_index": 0,  # Keep for backward compatibility
             "accomplished": self.accomplished,
             "overworld_position": [self.player_pos[0], self.player_pos[1]],
+            "current_area": self.current_area,
             "recruited": self.recruited,
             "gold": self.gold
         }
@@ -740,6 +793,13 @@ class OverworldScene:
 
         # Update position
         self.player_pos = (new_x, new_y)
+
+        # Check for area transition
+        transition = self._get_transition_at_pos(new_x, new_y)
+        if transition:
+            target_area = transition["target_area"]
+            target_pos = tuple(transition["target_pos"])
+            self._transition_to_area(target_area, target_pos)
 
     def _handle_continuous_movement(self):
         """Handle continuous movement while arrow keys are held."""

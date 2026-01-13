@@ -1,0 +1,86 @@
+{
+  "w": 10,
+  "h": 8,
+  "tiles": [
+    ["W","W","W","W","W","W","W","W","W","W"],
+    ["W","P","P","P","P","P","P","P","P","W"],
+    ["W","P","P","P","P","P","P","P","P","W"],
+    ["W","P","P","P","P","P","P","P","P","W"],
+    ["W","P","P","P","P","P","P","P","P","W"],
+    ["W","P","P","P","P","P","P","P","P","W"],
+    ["W","P","P","P","P","P","P","P","P","W"],
+    ["W","W","W","W","P","P","W","W","W","W"]
+  ],
+  "player_spawn": {"x": 5, "y": 6},
+  "battle_triggers": [],
+  "decor": [
+    {
+      "key": "building",
+      "x": 1,
+      "y": 1,
+      "w": 3,
+      "h": 3,
+      "layer": "ground"
+    },
+    {
+      "key": "building",
+      "x": 6,
+      "y": 1,
+      "w": 3,
+      "h": 3,
+      "layer": "ground"
+    },
+    {
+      "key": "building",
+      "x": 1,
+      "y": 4,
+      "w": 2,
+      "h": 2,
+      "layer": "ground"
+    },
+    {
+      "key": "building",
+      "x": 7,
+      "y": 4,
+      "w": 2,
+      "h": 2,
+      "layer": "ground"
+    }
+  ],
+  "transitions": [
+    {
+      "x": 4,
+      "y": 7,
+      "target_area": "field",
+      "target_pos": [5, 0],
+      "direction": "south"
+    },
+    {
+      "x": 5,
+      "y": 7,
+      "target_area": "field",
+      "target_pos": [5, 0],
+      "direction": "south"
+    }
+  ],
+  "npcs": [
+    {
+      "id": "priest_village_01",
+      "name": "Priest",
+      "x": 4,
+      "y": 3,
+      "sprite": "priest",
+      "type": "priest",
+      "dialogue": "May I heal your wounds?"
+    },
+    {
+      "id": "priest_village_02",
+      "name": "Priest",
+      "x": 5,
+      "y": 5,
+      "sprite": "priest",
+      "type": "priest",
+      "dialogue": "Rest and restore your strength."
+    }
+  ]
+}
