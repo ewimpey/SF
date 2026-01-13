@@ -733,13 +733,10 @@ class OverworldScene:
             if npc.get("x") == new_x and npc.get("y") == new_y:
                 return  # Can't move onto NPC tile
 
-        # Check terrain (can't walk through walls, mountains, or water for now)
-        tile_key = self.grid.tiles[new_y][new_x]
-        terrain = TERRAIN.get(tile_key, {})
-
-        # Simple check: if cost is very high or infinite, can't walk
-        # For overworld, we'll allow most terrain
-        # You can add restrictions later if needed
+        # Check terrain passability (player is on foot = ground movement mode)
+        player_modes = {"ground"}  # Overworld player moves on foot
+        if not self.grid.can_enter(player_modes, new_x, new_y):
+            return  # Can't walk through walls, mountains, deep water, etc.
 
         # Update position
         self.player_pos = (new_x, new_y)
