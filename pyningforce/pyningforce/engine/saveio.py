@@ -158,7 +158,7 @@ def unit_to_dict(u: Unit) -> dict[str, Any]:
         "base_agility": int(getattr(u, "base_agility", u.agility)),
         "base_move": int(getattr(u, "base_move", u.move)),
 
-        "weapon": getattr(u, "weapon", None),
+        "equipped_weapon": getattr(u, "equipped_weapon", None),
         "inventory": list(getattr(u, "inventory", []) or []),
         "spells": list(getattr(u, "spells", []) or []),
 

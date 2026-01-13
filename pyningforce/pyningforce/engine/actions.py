@@ -382,12 +382,7 @@ def ai_plan_turn(gs: GameState):
                 mp_cost = prof.get("mp_cost", 0)
                 spell_range = int(prof.get("range", 1) or 1)
 
-                # Debug logging
-                print(f"[AI DEBUG] {su.name} @ ({su.x},{su.y}) considering {family} L{level}")
-                print(f"  MP: {su.mp}/{su.max_mp}, Cost: {mp_cost}, Range: {spell_range}")
-
                 if su.mp < mp_cost:
-                    print(f"  SKIP: Insufficient MP")
                     continue
 
                 # Find best position to cast spell from
@@ -418,15 +413,6 @@ def ai_plan_turn(gs: GameState):
                     target = best_spell_plan["target"]
                     move_pos = best_spell_plan["move_to"]
 
-                    print(f"  FOUND SPELL TARGET: {target.name} @ ({target.x},{target.y}), HP={target.hp}")
-                    if move_pos:
-                        dist_to_move = manhattan((su.x, su.y), move_pos)
-                        print(f"  Will move to {move_pos} (distance: {dist_to_move}, move range: {su.move}) to cast")
-                        print(f"  Target distance from cast position: {manhattan(move_pos, (target.x, target.y))}")
-                    else:
-                        print(f"  Casting from current position")
-                        print(f"  Target distance: {manhattan((su.x, su.y), (target.x, target.y))}")
-
                     return {
                         "action": "spell",
                         "spell_family": family,
@@ -434,8 +420,6 @@ def ai_plan_turn(gs: GameState):
                         "target_id": target.id,
                         "move_to": move_pos
                     }
-                else:
-                    print(f"  No positions found to cast {family} L{level}")
 
     # === PHASE 3: Fallback to melee attack ===
     blocked = {(u.x, u.y) for u in gs.living() if u.id != su.id}
