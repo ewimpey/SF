@@ -145,6 +145,11 @@ class OverworldScene:
         # NPCs from map (filter by prerequisites and recruited status)
         self.npcs = self._load_npcs_with_prerequisites()
 
+        # Decor system
+        self.decor = self.map_data.get("decor", [])
+        self.decor_base = self._build_placeholder_decor_base()
+        self._decor_scaled_cache: dict[tuple[str, int, int], pygame.Surface] = {}
+
         # Message system
         self.message = ""
         self.previous_phase = "explore"  # Store phase before showing message
@@ -181,6 +186,45 @@ class OverworldScene:
             filtered_npcs.append(npc)
 
         return filtered_npcs
+
+    def _build_placeholder_decor_base(self) -> dict[str, pygame.Surface]:
+        """
+        Load or create decor base images.
+        Uses the building asset as placeholder, or creates procedural graphics if not found.
+        """
+        out: dict[str, pygame.Surface] = {}
+
+        # Try to load the building asset
+        try:
+            from importlib.resources import files
+            asset_path = files("pyningforce.assets.tiles").joinpath("long_building_interior.png")
+            building_img = pygame.image.load(str(asset_path)).convert_alpha()
+            out["building"] = building_img
+        except Exception as e:
+            print(f"Could not load building asset, using placeholder: {e}")
+            # Fallback to procedural building
+            s = pygame.Surface((TILE_SIZE * 2, TILE_SIZE * 2), pygame.SRCALPHA)
+            s.fill((120, 80, 60))  # Brown building color
+            pygame.draw.rect(s, (90, 60, 40), pygame.Rect(4, 4, TILE_SIZE * 2 - 8, TILE_SIZE * 2 - 8), 4)
+            out["building"] = s
+
+        return out
+
+    def _get_decor_image(self, key: str, w_tiles: int, h_tiles: int) -> pygame.Surface | None:
+        """Get or create a scaled decor image with caching."""
+        base = self.decor_base.get(key)
+        if not base:
+            return None
+
+        cache_key = (key, int(w_tiles), int(h_tiles))
+        if cache_key in self._decor_scaled_cache:
+            return self._decor_scaled_cache[cache_key]
+
+        target_w = int(w_tiles) * TILE_SIZE
+        target_h = int(h_tiles) * TILE_SIZE
+        img = pygame.transform.smoothscale(base, (target_w, target_h))
+        self._decor_scaled_cache[cache_key] = img
+        return img
 
     def _load_map_json(self, map_name: str) -> dict:
         """Load map JSON from content/maps/"""
@@ -339,6 +383,46 @@ class OverworldScene:
                 else:
                     # Fallback
                     pygame.draw.rect(surf, (100, 150, 100), rect)
+
+    def draw_decor(self, surf):
+        """
+        Draw visual decor overlays that do NOT affect gameplay.
+        Renders after tiles but before triggers/NPCs/player.
+        """
+        if not self.decor:
+            return
+
+        # Calculate visible tile bounds
+        x0 = max(0, self.cam_x // TILE_SIZE)
+        y0 = max(0, self.cam_y // TILE_SIZE)
+        x1 = min(self.cols, x0 + self.view_w // TILE_SIZE + 2)
+        y1 = min(self.rows, y0 + self.view_h // TILE_SIZE + 2)
+
+        for d in self.decor:
+            try:
+                key = str(d.get("key", "")).strip()
+                layer = str(d.get("layer", "ground"))
+                x = int(d.get("x", 0))
+                y = int(d.get("y", 0))
+                w = int(d.get("w", 1))
+                h = int(d.get("h", 1))
+            except Exception:
+                continue
+
+            if not key or layer != "ground":
+                continue
+
+            # Quick reject if fully off the visible tile window
+            if (x + w) < x0 or x >= x1 or (y + h) < y0 or y >= y1:
+                continue
+
+            img = self._get_decor_image(key, w, h)
+            if not img:
+                continue
+
+            sx = x * TILE_SIZE - self.cam_x
+            sy = y * TILE_SIZE - self.cam_y
+            surf.blit(img, (sx, sy))
 
     def draw_triggers(self, surf):
         """Draw battle trigger markers"""
@@ -1335,6 +1419,7 @@ class OverworldScene:
 
         # Draw layers
         self.draw_grid(viewport)
+        self.draw_decor(viewport)
         self.draw_triggers(viewport)
         self.draw_npcs(viewport)
         self.draw_player(viewport)

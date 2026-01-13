@@ -41,7 +41,32 @@
       "prerequisite": "battle_02"
     }
   ],
-  "decor": [],
+  "decor": [
+    {
+      "key": "building",
+      "x": 0,
+      "y": 0,
+      "w": 2,
+      "h": 2,
+      "layer": "ground"
+    },
+    {
+      "key": "building",
+      "x": 0,
+      "y": 6,
+      "w": 2,
+      "h": 2,
+      "layer": "ground"
+    },
+    {
+      "key": "building",
+      "x": 10,
+      "y": 6,
+      "w": 2,
+      "h": 2,
+      "layer": "ground"
+    }
+  ],
   "npcs": [
     {
       "id": "priest_01",
