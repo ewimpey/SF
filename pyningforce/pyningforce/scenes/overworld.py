@@ -352,7 +352,7 @@ class OverworldScene:
         self.decor = self.map_data.get("decor", [])
 
         # Reset camera to follow player
-        self._center_camera()
+        self.update_camera()
 
         # Save the transition
         self._save_state()
